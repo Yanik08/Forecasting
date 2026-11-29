@@ -87,27 +87,39 @@ x13_adjust <- function(index, start_date, h) {
 # The drift enters as a linear trend in levels (xreg = 1, 2, ..., n), which
 # after differencing is the constant mu of the doc: (diff(y) - mu) is ARMA.
 #
-# Period dummy (spec$dummy = c(from, to), optional): shifts mean growth by
-# delta during that period. It enters in levels as the cumulated dummy, so
-# that after differencing it is D_t = 1 inside the period and 0 outside:
-#   diff(y)_t = mu + delta * D_t + ARMA.
-# Used for imported goods excl. oil over the strong-franc period
-# 2009Q1-2016Q4 (see main.R). As for all outlier dummies, D = 0 in the
-# forecast, so the forecast grows at mu only.
-# `dates` are the quarters of y, needed to place the dummy.
+# Dummies (optional), each given as c(from, to):
+#   spec$dummy   = c(from, to)                       one dummy
+#   spec$dummies = list(name = c(from, to), ...)     further dummies
+# Each dummy shifts mean growth by delta during its period. It enters in
+# levels as the cumulated dummy, so that after differencing it is D_t = 1
+# inside the period and 0 outside:
+#   diff(y)_t = mu + sum_k delta_k * D_kt + ARMA.
+# Two uses (see main.R):
+#   - period dummy: imported goods excl. oil, strong franc 2009Q1-2016Q4;
+#   - impulse dummy (from = to, one quarter): the outlier of each block,
+#     where X-13 detects a level shift (2000Q4 rents, 2011Q4 imported,
+#     2023Q1 domestic). One quarter in growth, a level shift in levels.
+# As for all outlier dummies, D = 0 in the forecast, so the forecast grows
+# at mu only. A dummy whose period is not in the sample (early origins of
+# the recursive evaluation) is left out.
+# `dates` are the quarters of y, needed to place the dummies.
 #
 # Estimation by maximum likelihood (stats::arima, CSS for starting values);
 # if that fails to converge in a short recursive sample, fall back to CSS.
 fit_arima <- function(y, spec, dates = NULL) {
   seasonal_order <- if (is.null(spec$seasonal)) c(0, 0, 0) else spec$seasonal
   xreg <- cbind(drift = seq_along(y))
-  dummy_growth <- NULL
-  if (!is.null(spec$dummy)) {
-    D <- as.numeric(dates >= as.Date(spec$dummy[["from"]]) &
-                    dates <= as.Date(spec$dummy[["to"]]))
+  dummy_growth <- NULL                  # n x k matrix of D_t, one column per dummy
+  periods <- spec$dummies               # all dummies of the block, named
+  if (!is.null(spec$dummy)) periods <- c(list(dummy = spec$dummy), periods)
+  for (name in names(periods)) {
+    D <- as.numeric(dates >= as.Date(periods[[name]][["from"]]) &
+                    dates <= as.Date(periods[[name]][["to"]]))
     if (any(D == 1)) {                  # only if the period is in the sample
-      xreg <- cbind(xreg, dummy = cumsum(D))
-      dummy_growth <- D
+      xreg <- cbind(xreg, cumsum(D))
+      colnames(xreg)[ncol(xreg)] <- name
+      dummy_growth <- cbind(dummy_growth, D)
+      colnames(dummy_growth)[ncol(dummy_growth)] <- name
     }
   }
   args <- list(x = y, order = spec$order,
@@ -119,11 +131,15 @@ fit_arima <- function(y, spec, dates = NULL) {
 }
 
 # Regressors for the h quarters after the sample, as needed by predict():
-# the drift continues (n + 1, ..., n + h) and the cumulated dummy stays at
-# its last value (D = 0 in the forecast).
+# the drift continues (n + 1, ..., n + h) and each cumulated dummy stays at
+# its last value (D = 0 in the forecast), one column per dummy.
 arima_newxreg <- function(fit, n, h) {
   out <- cbind(drift = n + 1:h)
-  if (!is.null(fit$dummy_growth)) out <- cbind(out, dummy = sum(fit$dummy_growth))
+  D <- fit$dummy_growth
+  if (!is.null(D)) {
+    last <- matrix(colSums(D), h, ncol(D), byrow = TRUE, dimnames = list(NULL, colnames(D)))
+    out <- cbind(out, last)
+  }
   out
 }
 
@@ -154,7 +170,8 @@ arima_polys <- function(fit) {
   p <- fit$arma[1]; q <- fit$arma[2]; P <- fit$arma[3]; Q <- fit$arma[4]
   ar_poly <- polymul(c(1, -get("ar", p)), seasonal_poly(-get("sar", P)))
   ma_poly <- polymul(c(1,  get("ma", q)), seasonal_poly( get("sma", Q)))
-  delta <- if ("dummy" %in% names(cf)) unname(cf["dummy"]) else 0
+  # one delta per dummy, in the order of the columns of fit$dummy_growth
+  delta <- if (is.null(fit$dummy_growth)) numeric(0) else unname(cf[colnames(fit$dummy_growth)])
   list(a = -ar_poly[-1], m = ma_poly[-1], mu = unname(cf["drift"]), delta = delta)
 }
 
@@ -166,9 +183,10 @@ arima_polys <- function(fit) {
 # Returns an h x N matrix of forecast log levels y_{T+1}, ..., y_{T+h}.
 arima_paths <- function(fit, y, h, shocks = matrix(0, h, 1)) {
   pl <- arima_polys(fit)
-  # observed growth minus its mean: mu, plus delta inside the dummy period
-  dummy  <- if (is.null(fit$dummy_growth)) 0 else fit$dummy_growth[-1]
-  x_hist <- diff(y) - pl$mu - pl$delta * dummy
+  # observed growth minus its mean: mu, plus each delta inside its dummy period
+  dummy_effect <- if (is.null(fit$dummy_growth)) 0 else
+    drop(fit$dummy_growth[-1, , drop = FALSE] %*% pl$delta)
+  x_hist <- diff(y) - pl$mu - dummy_effect
   e_hist <- as.numeric(stats::residuals(fit))[-1]   # aligned with diff(y)
   n_x <- length(x_hist); N <- ncol(shocks)
   P <- length(pl$a); Q <- length(pl$m)

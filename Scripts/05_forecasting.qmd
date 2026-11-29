@@ -29,10 +29,13 @@ source(here("R", "models.R"))
 if (!inherits(get0("start_estimation"), "Date")) start_estimation <- as.Date("2000-01-01")
 if (!exists("fcst_horizon"))     fcst_horizon     <- 12
 if (!all(c("rent", "imp_xoil", "dom_xrent") %in% names(get0("arima_specs")))) {
-  arima_specs <- list(rent      = list(order = c(3, 1, 0)),
+  arima_specs <- list(rent      = list(order = c(3, 1, 0),
+                                       dummy = c(from = "2000-10-01", to = "2000-10-01")),
                       imp_xoil  = list(order = c(0, 1, 2),
-                                       dummy = c(from = "2009-01-01", to = "2016-10-01")),
-                      dom_xrent = list(order = c(1, 1, 1)),
+                                       dummy   = c(from = "2009-01-01", to = "2016-10-01"),
+                                       dummies = list(ls_2011q4 = c(from = "2011-10-01", to = "2011-10-01"))),
+                      dom_xrent = list(order = c(1, 1, 1),
+                                       dummy = c(from = "2023-01-01", to = "2023-01-01")),
                       headline  = list(order = c(0, 1, 1)))
 }
 if (!exists("n_sims"))         n_sims         <- 5000                   # simulated paths
