@@ -26,15 +26,24 @@ fcst_horizon     <- 12                     # quarters: 2026Q4-2029Q3
 # 03_descriptive_analysis.qmd, section 5. Imported goods excl. oil also
 # include a dummy for the strong-franc period 2009Q1-2016Q4, which shifts
 # their mean growth during that period only (zero in the forecast).
+# Each ARIMA block also has an impulse dummy (from = to) for its outlier
+# quarter, where X-13 detects a level shift: 2000Q4 rents, 2011Q4 imported,
+# 2023Q1 domestic. Without them normality of the residuals is rejected
+# (Jarque-Bera p <= 0.001); with them it is not (lecture, section 2.2.4:
+# outliers are handled with dummy variables). Zero in the forecast.
+# Several dummies per block: spec$dummy plus spec$dummies (see R/models.R).
 # Benchmarks for the evaluation (06), applied directly to headline CPI
 # seasonally adjusted with X-13, without disaggregation:
 #   headline:     ARIMA with the lowest BIC on adjusted headline CPI, 2000Q1-2026Q3
 #   headline_ar1: AR(1) on quarterly headline inflation, the standard benchmark
 arima_specs <- list(
-  rent      = list(order = c(3, 1, 0)),
+  rent      = list(order = c(3, 1, 0),
+                   dummy = c(from = "2000-10-01", to = "2000-10-01")),     # outlier 2000Q4
   imp_xoil  = list(order = c(0, 1, 2),
-                   dummy = c(from = "2009-01-01", to = "2016-10-01")),  # strong franc
-  dom_xrent = list(order = c(1, 1, 1)),
+                   dummy   = c(from = "2009-01-01", to = "2016-10-01"),    # strong franc
+                   dummies = list(ls_2011q4 = c(from = "2011-10-01", to = "2011-10-01"))),
+  dom_xrent = list(order = c(1, 1, 1),
+                   dummy = c(from = "2023-01-01", to = "2023-01-01")),     # outlier 2023Q1
   headline     = list(order = c(0, 1, 1)),
   headline_ar1 = list(order = c(1, 1, 0))
 )
