@@ -40,9 +40,6 @@ Box.test(res_rent, lag = 8, type = "Ljung-Box", fitdf = 3)
 # Jarque-Bera : H0 = les résidus suivent une loi normale (on veut p > 0,05).
 tseries::jarque.bera.test(res_rent)
 # Dessine l'histogramme des résidus pour voir leur forme à l'œil (onglet Plots).
-hist(res_rent, breaks = 20)# Jarque-Bera : H0 = les résidus suivent une loi normale (on veut p > 0,05).
-tseries::jarque.bera.test(res_rent)
-# Dessine l'histogramme des résidus pour voir leur forme à l'œil (onglet Plots).
 hist(res_rent, breaks = 20)
 
 ##trouver xtrm
@@ -281,9 +278,7 @@ curve(dnorm(x), add = TRUE, col = "red", lwd = 2)
 krach <- z_br$date %in% as.Date(c("2008-10-01", "2020-04-01"))
 # Jarque-Bera sur les chocs du Brent sans ces deux trimestres (le "!" veut dire "sauf") : la normalité tient-elle ?
 tseries::jarque.bera.test(chocs[!krach, "brent"])$p.value
-# Écart-type des chocs du Brent avec et sans les krachs (en points de % par trimestre) : combien l'incertitude baisse-t-elle ?
 
-##tirer 5 000 scénarios de chocs corrélés
 # Matrice de covariance Sigma des 3 chocs (pétrole, Brent, CHF/USD), calculée sur tous les trimestres, krachs compris.
 Sigma <- cov(chocs)
 # Fixe la graine du hasard, pour des résultats reproductibles.
@@ -370,7 +365,8 @@ oil6 <- ecm_paths(fits$ecm, 12, br6, us6, shocks = matrix(Z6[, 4], 12, N)) + fit
 ##l'inflation totale
 # Agrège les 4 blocs en inflation totale sur un an, futur par futur, avec la fonction de l'équipe et les poids du panier.
 pi_head <- aggregate_headline(q, fc_dates, list(oil = oil6, rent = rent6, imp_xoil = imp6, dom_xrent = dom6), latest_weights(q))
-# Tableau final : horizon, borne 5 %, médiane et borne 95 % de l'inflation totale sur un an (densité gaussienne).
-round(cbind(h = 1:12, q5 = apply(pi_head, 1, quantile, 0.05), q50 = apply(pi_head, 1, median), q95 = apply(pi_head, 1, quantile, 0.95)), 2)
-round(cbind(h = 1:12, q5 = apply(pi_head, 1, quantile, 0.05), q50 = apply(pi_head, 1, median), q95 = apply(pi_head, 1, quantile, 0.95)), 2)
-round(cbind(h = 1:12, g5 = apply(pi_head, 1, quantile, 0.05), g50 = apply(pi_head, 1, median), g95 = apply(pi_head, 1, quantile, 0.95), b5 = boot$q5, b50 = boot$q50, b95 = boot$q95), 2)
+
+# Tableau de notre prévision : trimestre (ex. "2026Q4"), borne 5 %, médiane et borne 95 % de l'inflation totale sur un an (%).
+fc_table <- tibble(trimestre = paste0(format(fc_dates, "%Y"), quarters(fc_dates)), q5 = apply(pi_head, 1, quantile, 0.05), q50 = apply(pi_head, 1, median), q95 = apply(pi_head, 1, quantile, 0.95))
+# Affiche le tableau, avec les chiffres arrondis à 2 décimales, pour vérifier.
+mutate(fc_table, across(q5:q95, ~ round(.x, 2)))
