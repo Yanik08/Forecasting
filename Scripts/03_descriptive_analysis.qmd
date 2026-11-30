@@ -25,7 +25,7 @@ The steps are:
 - **Out-of-sample**: at each origin t, the model is re-estimated on data up to t only (expanding window) and its forecast is compared with the realised value. This repeats what a forecaster could have done in real time.
 
 | Where | Type | What |
-|----|----|----|
+|------------------------|------------------------|------------------------|
 | 03, sections 3.2 and 4–7 | in-sample | seasonal adjustment, unit roots, model selection (BIC), residual diagnostics |
 | 03, section 8 | out-of-sample | each block vs AR(1), 1 and 4 quarters ahead |
 | `04_model_estimation.qmd` | in-sample | final estimates and tests on the full sample |
@@ -480,7 +480,7 @@ tibble(driver  = c("Brent", "USD"),
 
 The single-equation ECM assumes that the drivers do not depend on Swiss oil product prices. Both checks support this:
 
-- Weak exogeneity: in the Johansen VECM, only oil products adjust to the long-run gap. Their loading is −0.45 and significant (t = −2.5, p = 0.01), while the loadings of Brent (−0.08, p = 0.87) and USD (0.07, p = 0.55) are close to zero and not significant. Brent and USD therefore do not react to deviations from the long-run relation: they are weakly exogenous.
+- Loadings: in the Johansen VECM, only oil products adjust to the long-run gap. Their loading is −0.45 and significant (t = −2.5, p = 0.01), while the loadings of Brent (−0.08, p = 0.87) and USD (0.07, p = 0.55) are close to zero and not significant.
 - No feedback: past oil product inflation does not Granger-cause Brent (p = 0.33) or USD (p = 0.26).
 
 We therefore treat Brent and USD as exogenous and estimate a single equation for oil products. The VECM adjustment coefficient of oil products (−0.45) is also very close to the one of the ECM below.

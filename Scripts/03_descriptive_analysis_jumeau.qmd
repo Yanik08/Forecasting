@@ -8,7 +8,7 @@
 
 # Descriptive analysis and model selection (jumeau)
 
-**Jumeau version** of `03_descriptive_analysis.qmd`, used to test external drivers in the block models. It is identical to the original except in section 5, where the rents and domestic goods models can include an external driver (built in `02_dta_cleaning_jumeau.qmd`), and in section 8, which evaluates the selected models. Drivers tested so far: **mortgage rate → rents**, **SNB policy rate → domestic goods excl. rents**.
+**Jumeau version** of `03_descriptive_analysis.qmd`, used to test external drivers in the block models. It is identical to the original except in section 5, where the three ARIMA models can include an external driver (built in `02_dta_cleaning_jumeau.qmd`), and in section 8, which evaluates the selected models. Drivers selected: **mortgage rate → rents**, **euro-area goods prices in CHF → imported goods excl. oil**, **euro-area HICP inflation → domestic goods excl. rents**. Other drivers tested (unemployment, real GDP, the SNB policy rate, import prices, the exchange rate alone) did not improve the models.
 
 This file follows `02_dta_cleaning.qmd`. We read the quarterly data built there and use it for descriptive analysis and model selection only; no data is built or modified here.
 
@@ -353,33 +353,44 @@ block_xreg <- list(rent      = NULL,
                    dom_xrent = NULL)
 
 # External drivers (built in 02_dta_cleaning_jumeau.qmd):
-#   rents:                the mortgage rate,
-#   domestic excl. rents: the SNB policy rate (in %).
-# The driver's changes, lagged 1 to L quarters, enter the growth equation:
-#   diff(y)_t = mu + b_1 dx_{t-1} + ... + b_L dx_{t-L} + ARMA.
-# They enter in levels as the lagged levels x_{t-1}, ..., x_{t-L}, which
-# Arima() differences together with y. L = 0 means no driver.
-block_driver <- list(rent = "mortgage_rate", imp_xoil = NULL, dom_xrent = "policy_rate")
-driver_lag_matrix <- function(b, dates, L) {
-  if (L == 0 || is.null(block_driver[[b]])) return(NULL)
+#   rents:                the mortgage rate (in %),
+#   imported excl. oil:   euro-area goods prices in CHF (log x 100),
+#   domestic excl. rents: the euro-area HICP (log x 100).
+# Two ways to enter a driver x in the growth equation:
+#   "lagL": its changes lagged 1 to L quarters, one coefficient each,
+#           diff(y)_t = mu + b_1 dx_{t-1} + ... + b_L dx_{t-L} + ARMA;
+#   "sumK": its change over K quarters, lagged once, one coefficient,
+#           diff(y)_t = mu + b (x_{t-1} - x_{t-1-K}) + ARMA
+#           (with K = 4: last quarter's year-on-year change of the driver).
+# Both enter in levels (lagged levels, or their sum), which Arima()
+# differences together with y. "none" means no driver.
+block_driver <- list(rent = "mortgage_rate", imp_xoil = "ea_goods_chf", dom_xrent = "hicp_ea")
+driver_design <- function(b, dates, form) {
+  if (form == "none") return(NULL)
   rows <- match(dates, quarterly$date)
-  as.matrix(quarterly[rows, paste0(block_driver[[b]], "_l", 1:L)])
+  k <- as.integer(sub("^(lag|sum)", "", form))
+  X <- as.matrix(quarterly[rows, paste0(block_driver[[b]], "_l", 1:k)])
+  if (startsWith(form, "sum")) X <- cbind(driver_sum = rowSums(X))
+  X
 }
-driver_lags <- list(rent = c(0, 1, 2, 4), imp_xoil = 0, dom_xrent = c(0, 1, 2, 4))
+# Candidate forms per block. Euro-area goods prices start in 1999Q4, so only
+# one lag is available for the whole sample.
+driver_forms <- list(rent      = c("none", "lag1", "lag2", "lag4"),
+                     imp_xoil  = c("none", "lag1"),
+                     dom_xrent = c("none", "lag1", "lag4", "sum2", "sum4"))
 
 # Candidates: ARIMA(p,1,q) with drift, p = 0..3, q = 0..2 (12 models),
-# plus the strong-franc dummy for imported goods, and 0, 1, 2 or 4 lags of
-# the driver for rents and domestic goods (48 models each). BIC chooses the
-# orders and the number of driver lags together, all on the same sample.
-# No seasonal term: the series are seasonally adjusted.
+# plus the strong-franc dummy for imported goods, for each form of the
+# driver. BIC chooses the orders and the driver form together, all on the
+# same sample. No seasonal term: the series are seasonally adjusted.
 grid <- expand_grid(p = 0:3, q = 0:2)
 
-fit_grid <- function(y, xreg = NULL, L = 0) {
+fit_grid <- function(y, xreg = NULL, form = "none") {
   pmap(grid, \(p, q) {
     fit <- tryCatch(Arima(y, order = c(p, 1, q), include.drift = TRUE, xreg = xreg),
                     error = function(e) NULL)
     if (is.null(fit)) return(NULL)
-    tibble(p = p, q = q, L = L, aic = fit$aic, bic = fit$bic,
+    tibble(p = p, q = q, driver = form, aic = fit$aic, bic = fit$bic,
            # Ljung-Box on residuals, 8 lags (2 years): H0 = no autocorrelation
            lb_p = Box.test(residuals(fit), lag = 8, type = "Ljung-Box",
                            fitdf = p + q)$p.value)
@@ -387,9 +398,9 @@ fit_grid <- function(y, xreg = NULL, L = 0) {
 }
 
 arima_grid <- imap(arima_vars, \(v, b) {
-  map(driver_lags[[b]], \(L)
+  map(driver_forms[[b]], \(form)
     fit_grid(to_ts(sample_2000[[v]]),
-             cbind(block_xreg[[b]], driver_lag_matrix(b, sample_2000$date, L)), L)) %>%
+             cbind(block_xreg[[b]], driver_design(b, sample_2000$date, form)), form)) %>%
     list_rbind() %>%
     mutate(block = blocks[[b]], .before = 1)
 }) %>%
@@ -404,22 +415,23 @@ arima_grid %>%
 ```
 
 ```{r arima-chosen}
-# Chosen model of each block: lowest BIC
-best <- arima_grid %>% group_by(block) %>% slice_min(bic, n = 1) %>% ungroup()
+# Chosen model of each block: lowest BIC among the models whose residuals
+# show no autocorrelation (Ljung-Box p >= 0.05)
+best <- arima_grid %>% filter(lb_p >= 0.05) %>% group_by(block) %>% slice_min(bic, n = 1) %>% ungroup()
 arima_orders <- map(names(arima_vars), \(b) {
   row <- filter(best, block == blocks[[b]])
   c(row$p, 1, row$q)
 }) %>% set_names(names(arima_vars))
 
-# Chosen number of driver lags per block (0 = no driver)
-chosen_lags <- map_dbl(names(arima_vars), \(b) filter(best, block == blocks[[b]])$L) %>%
+# Chosen driver form per block ("none" = no driver)
+chosen_forms <- map_chr(names(arima_vars), \(b) filter(best, block == blocks[[b]])$driver) %>%
   set_names(names(arima_vars))
-chosen_lags
+chosen_forms
 
-# Regressors of each chosen model: dummy and/or driver lags
+# Regressors of each chosen model: dummy and/or driver
 model_xreg <- function(b, dates) {
   dummy <- if (b == "imp_xoil") strong_franc(dates) else NULL
-  cbind(dummy, driver_lag_matrix(b, dates, chosen_lags[[b]]))
+  cbind(dummy, driver_design(b, dates, chosen_forms[[b]]))
 }
 
 # Re-estimate the chosen models, used for the diagnostics (section 7).
@@ -428,40 +440,32 @@ best_fits <- imap(arima_orders, \(ord, b)
   Arima(to_ts(sample_2000[[arima_vars[[b]]]]), order = ord, include.drift = TRUE,
         xreg = model_xreg(b, sample_2000$date)))
 
-# Rents: the chosen model against the best model without the mortgage rate
+# Each block: best model for each driver form (lowest BIC, Ljung-Box p >= 0.05)
 arima_grid %>%
-  filter(block == blocks[["rent"]]) %>%
-  group_by(with_rate = L > 0) %>%
+  filter(lb_p >= 0.05) %>%
+  group_by(block, driver) %>%
   slice_min(bic, n = 1) %>%
+  arrange(block, bic) %>%
   mutate(across(c(aic, bic, lb_p), ~ round(.x, 3))) %>%
   as.data.frame()
 
-# Domestic goods: best model with the policy rate (any number of lags) against
-# the best model without it
-arima_grid %>%
-  filter(block == blocks[["dom_xrent"]]) %>%
-  group_by(with_policy_rate = L > 0) %>%
-  slice_min(bic, n = 1) %>%
-  mutate(across(c(aic, bic, lb_p), ~ round(.x, 3))) %>%
-  as.data.frame()
-
-# Coefficients of the chosen rents model
-fit_rent <- best_fits[["rent"]]
-tibble(term = names(coef(fit_rent)), estimate = coef(fit_rent),
-       t = coef(fit_rent) / sqrt(diag(fit_rent$var.coef))) %>%
+# Coefficients of the chosen models
+imap(best_fits, \(fit, b) {
+  tibble(block = blocks[[b]], term = names(coef(fit)), estimate = coef(fit),
+         t = coef(fit) / sqrt(diag(fit$var.coef)))
+}) %>%
+  list_rbind() %>%
   mutate(across(where(is.double), ~ round(.x, 3))) %>%
   as.data.frame()
 ```
 
-We select the model with the lowest BIC, which penalises additional parameters more than the AIC and therefore favours parsimonious models, and check the residuals with a Ljung-Box test.
+We select the model with the lowest BIC, which penalises additional parameters more than the AIC and therefore favours parsimonious models, among the models whose residuals show no autocorrelation (Ljung-Box p ≥ 0.05). BIC chooses the ARMA orders and the form of the driver together.
 
 **Rents: ARIMA(3,1,0) with drift and the mortgage rate (lags 1 and 2).** BIC selects the mortgage rate with two lags, and the same AR orders as without it. The fit improves strongly (BIC −49.1, against −20.6 for the best model without the rate). A rise of 1 pp in the mortgage rate raises rent growth by about 1.1 pp in the following quarter and 0.8 pp in the quarter after (t = 7.1 and 5.0), in line with the legal pass-through of rate changes to rents with a delay of one to two quarters (notice periods and the quarterly rent survey). The drift (0.40 % per quarter, about 1.6 % per year) now measures rent growth at a constant mortgage rate. The residuals show no autocorrelation.
 
-**Imported excl. oil: ARIMA(0,1,2) with drift and a dummy for 2009Q1–2016Q4.** The strong-franc period is a temporary regime: after the franc's appreciation in 2011 and the removal of the EUR/CHF floor in 2015, import prices fell for several years. The dummy shifts the mean growth of imported goods during these years only. It is significant: growth was 0.53 pp lower per quarter (t = −3.3). Outside this period the drift is close to zero (0.03 % per quarter, not significant), and this is the growth used in the forecast, where the dummy is zero. Including the dummy also improves the fit (BIC 188.5, against 191.5 for the best model without dummy). The second MA term is significant (0.40, t = 4.1), and the residuals show no autocorrelation (Ljung-Box p = 0.20).
+**Imported excl. oil: ARIMA(2,1,0) with drift, the strong-franc dummy and euro-area goods prices in CHF (one lag).** Imported consumer goods come mostly from the euro area, so their Swiss price follows euro-area goods prices converted into francs. BIC selects this driver (BIC 184.4, against 188.5 for the best model without it): a 1 % rise of euro-area goods prices in CHF raises imported-goods inflation by 0.065 pp in the next quarter (t = 3.1). The exchange rate is part of the driver, but the strong-franc dummy stays significant (−0.44 pp per quarter in 2009–2016, t = −2.4): the driver explains only part of the price fall of those years. The drift is about zero (−0.01 % per quarter), the second AR term is significant (0.40, t = 4.3), and the residuals show no autocorrelation (Ljung-Box p = 0.39). In the forecast the driver grows at its average quarterly change since 2000.
 
-**Domestic excl. rents: ARIMA(1,1,1) with drift.** Both coefficients are significant (ar1 = 0.83, ma1 = −0.45) and the residuals pass the Ljung-Box test (p = 0.19). The drift of 0.15 % per quarter (about 0.6 % per year) is significant (t = 2.6).
-
-The SNB policy rate improves the domestic model, and BIC selects it: the best model is ARIMA(1,1,1) with one lag of the policy rate (BIC −40.2, against −36.3 without it). A rise of 1 pp in the policy rate is followed by 0.22 pp higher domestic inflation in the next quarter (t = 3.0). The positive sign does not mean that higher rates raise prices: the SNB raises its rate when it expects inflationary pressure, so the rate signals inflation that is about to show up in domestic prices. The AR and MA coefficients and the drift are almost unchanged, and the residuals show no autocorrelation.
+**Domestic excl. rents: ARIMA(1,1,0) with drift and euro-area inflation (change of the euro-area HICP over the four previous quarters).** Swiss domestic prices follow euro-area inflation with a delay, through imported inputs, wages and price-setting. This driver improves the model more than any other we tested: BIC −56.4, against −36.3 for the best model without it (−43.6 with four separate lags, −41.4 with a two-quarter change). One percentage point of euro-area inflation over the past year raises domestic inflation by 0.086 pp per quarter in the following quarter (t = 7.1), i.e. about 0.35 pp per year. With the driver, the drift is about zero (−0.03 % per quarter, not significant): the long-run inflation of domestic goods is now explained by euro-area inflation. In the forecast the euro-area HICP grows at its average quarterly change since 2000 (about 2 % per year), so euro-area inflation returns to its long-run rate after the observed quarters. The model with the lowest BIC overall, ARIMA(0,1,0) with the same driver, is not selected because its residuals are autocorrelated (Ljung-Box p = 0.04).
 
 # 6. Oil products: cointegration and ECM
 
@@ -701,20 +705,23 @@ oos_errors <- map(origins, \(t) {
                           usd = hist$l_chf_per_usd, trend = 1:t), n_h)
     } else {
       # regressors built on the data up to t. In the forecast the cumulated
-      # dummy stays at its last value (D = 0) and the driver is held at its
-      # last value: its lagged levels x_{t+j-k} are observed when t+j-k <= t
-      # and equal x_t afterwards.
+      # dummy stays at its last value (D = 0). The driver's lagged levels
+      # x_{t+j-k} are observed when t+j-k <= t; afterwards the mortgage rate
+      # is held at its last value, and the euro-area prices grow at their
+      # average quarterly change up to t (driver_path in main_jumeau.R).
       xr <- model_xreg(b, hist$date)
       xr_new <- NULL
       if (!is.null(xr)) {
         xr_new <- matrix(rep(xr[t, ], each = n_h), n_h, ncol(xr), dimnames = list(NULL, colnames(xr)))
-        L <- chosen_lags[[b]]
-        if (L > 0) {
-          v <- block_driver[[b]]
-          x <- quarterly[[v]][match(hist$date, quarterly$date)]
-          for (k in 1:L) for (j in 1:n_h) {
-            xr_new[j, paste0(v, "_l", k)] <- if (t + j - k <= t) x[t + j - k] else x[t]
-          }
+        form <- chosen_forms[[b]]
+        if (form != "none") {
+          k_max <- as.integer(sub("^(lag|sum)", "", form))
+          x <- quarterly[[block_driver[[b]]]][match(hist$date, quarterly$date)]
+          g <- if (b == "rent") 0 else mean(diff(x), na.rm = TRUE)
+          lev <- sapply(1:k_max, \(k) sapply(1:n_h, \(j) if (j - k <= 0) x[t + j - k] else x[t] + g * (j - k)))
+          lev <- matrix(lev, n_h, k_max)
+          if (startsWith(form, "sum")) xr_new[, "driver_sum"] <- rowSums(lev)
+          else xr_new[, paste0(block_driver[[b]], "_l", 1:k_max)] <- lev
         }
       }
       fit <- Arima(to_ts(adj$sa), order = arima_orders[[b]], include.drift = TRUE, xreg = xr)
@@ -745,7 +752,8 @@ oos_errors %>%
 
 We evaluate the models by pseudo out-of-sample forecasting from 2012Q4 (55 forecasts one quarter ahead, 52 four quarters ahead). At each origin the seasonal adjustment, the estimation and the forecast use only the data available at that time, and the X-13 seasonal forecast is added back before comparing with the raw series.
 
-- **Imported and domestic goods** outperform the AR(1) one quarter ahead: errors are 38 % and 28 % smaller, and the difference is significant (DM p = 0.001 and 0.020). The gain comes from the seasonal adjustment, which the AR(1) does not have. Four quarters ahead our models remain better (ratios 0.89 and 0.93), but not significantly, as the seasonal pattern largely cancels over a full year.
+- **Imported goods** with euro-area goods prices in CHF outperform the AR(1): errors are 44 % smaller one quarter ahead (DM p \< 0.001) and 13 % smaller four quarters ahead (not significant).
+- **Domestic goods** with euro-area inflation outperform the AR(1) at both horizons: errors are 34 % smaller one quarter ahead (DM p = 0.02) and 33 % smaller four quarters ahead (p = 0.19).
 - **Oil products (ECM)** are forecast better than with the AR(1) at both horizons (ratio 0.91 and 0.92), but not significantly. Oil prices are difficult to forecast, and we assume constant Brent and USD after each origin.
 - **Rents** with the mortgage rate are slightly more accurate than the AR(1) (MSFE ratios 0.95 one quarter ahead and 0.98 four quarters ahead), whereas without the rate they were slightly less accurate (1.06 and 1.01). The difference is not significant.
 

@@ -35,9 +35,10 @@ if (!inherits(get0("start_estimation"), "Date")) start_estimation <- as.Date("20
 if (!exists("fcst_horizon"))     fcst_horizon     <- 12
 if (!all(c("rent", "imp_xoil", "dom_xrent") %in% names(get0("arima_specs")))) {
   arima_specs <- list(rent      = list(order = c(3, 1, 0), driver = "mortgage_rate", driver_lags = 2),
-                      imp_xoil  = list(order = c(0, 1, 2),
-                                       dummy = c(from = "2009-01-01", to = "2016-10-01")),
-                      dom_xrent = list(order = c(1, 1, 1), driver = "policy_rate", driver_lags = 1),
+                      imp_xoil  = list(order = c(2, 1, 0),
+                                       dummy = c(from = "2009-01-01", to = "2016-10-01"),
+                                       driver = "ea_goods_chf", driver_lags = 1, driver_path = "mean"),
+                      dom_xrent = list(order = c(1, 1, 0), driver = "hicp_ea", driver_sum = 4, driver_path = "mean"),
                       headline  = list(order = c(0, 1, 1)))
 }
 

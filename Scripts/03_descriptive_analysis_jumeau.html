@@ -2229,7 +2229,7 @@ vertical-align: -.125em;
 
 <section id="descriptive-analysis-and-model-selection-jumeau" class="level1">
 <h1>Descriptive analysis and model selection (jumeau)</h1>
-<p><strong>Jumeau version</strong> of <code>03_descriptive_analysis.qmd</code>, used to test external drivers in the block models. It is identical to the original except in section 5, where the rents and domestic goods models can include an external driver (built in <code>02_dta_cleaning_jumeau.qmd</code>), and in section 8, which evaluates the selected models. Drivers tested so far: <strong>mortgage rate → rents</strong>, <strong>SNB policy rate → domestic goods excl. rents</strong>.</p>
+<p><strong>Jumeau version</strong> of <code>03_descriptive_analysis.qmd</code>, used to test external drivers in the block models. It is identical to the original except in section 5, where the three ARIMA models can include an external driver (built in <code>02_dta_cleaning_jumeau.qmd</code>), and in section 8, which evaluates the selected models. Drivers selected: <strong>mortgage rate → rents</strong>, <strong>euro-area goods prices in CHF → imported goods excl. oil</strong>, <strong>euro-area HICP inflation → domestic goods excl. rents</strong>. Other drivers tested (unemployment, real GDP, the SNB policy rate, import prices, the exchange rate alone) did not improve the models.</p>
 <p>This file follows <code>02_dta_cleaning.qmd</code>. We read the quarterly data built there and use it for descriptive analysis and model selection only; no data is built or modified here.</p>
 <p>The steps are:</p>
 <ol type="1">
@@ -2368,9 +2368,10 @@ The following objects are masked from &#39;package:base&#39;:
  [5] &quot;cpi_imp_xoil&quot;     &quot;cpi_dom_xrent&quot;    &quot;brent_usd&quot;        &quot;chf_per_usd&quot;     
  [9] &quot;brent_chf&quot;        &quot;l_cpi_total&quot;      &quot;l_cpi_oil&quot;        &quot;l_cpi_rent&quot;      
 [13] &quot;l_cpi_imp_xoil&quot;   &quot;l_cpi_dom_xrent&quot;  &quot;l_brent_usd&quot;      &quot;l_chf_per_usd&quot;   
-[17] &quot;l_brent_chf&quot;      &quot;mortgage_rate&quot;    &quot;policy_rate&quot;      &quot;mortgage_rate_l1&quot;
-[21] &quot;mortgage_rate_l2&quot; &quot;mortgage_rate_l3&quot; &quot;mortgage_rate_l4&quot; &quot;policy_rate_l1&quot;  
-[25] &quot;policy_rate_l2&quot;   &quot;policy_rate_l3&quot;   &quot;policy_rate_l4&quot;  </code></pre>
+[17] &quot;l_brent_chf&quot;      &quot;mortgage_rate&quot;    &quot;hicp_ea&quot;          &quot;ea_goods_chf&quot;    
+[21] &quot;mortgage_rate_l1&quot; &quot;mortgage_rate_l2&quot; &quot;mortgage_rate_l3&quot; &quot;mortgage_rate_l4&quot;
+[25] &quot;hicp_ea_l1&quot;       &quot;hicp_ea_l2&quot;       &quot;hicp_ea_l3&quot;       &quot;hicp_ea_l4&quot;      
+[29] &quot;ea_goods_chf_l1&quot;  &quot;ea_goods_chf_l2&quot;  &quot;ea_goods_chf_l3&quot;  &quot;ea_goods_chf_l4&quot; </code></pre>
 </div>
 </div>
 </section>
@@ -2745,87 +2746,99 @@ The following objects are masked from &#39;package:base&#39;:
 <span id="cb35-16"><a href="#cb35-16" aria-hidden="true" tabindex="-1"></a>                   <span class="at">dom_xrent =</span> <span class="cn">NULL</span>)</span>
 <span id="cb35-17"><a href="#cb35-17" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb35-18"><a href="#cb35-18" aria-hidden="true" tabindex="-1"></a><span class="co"># External drivers (built in 02_dta_cleaning_jumeau.qmd):</span></span>
-<span id="cb35-19"><a href="#cb35-19" aria-hidden="true" tabindex="-1"></a><span class="co">#   rents:                the mortgage rate,</span></span>
-<span id="cb35-20"><a href="#cb35-20" aria-hidden="true" tabindex="-1"></a><span class="co">#   domestic excl. rents: the SNB policy rate (in %).</span></span>
-<span id="cb35-21"><a href="#cb35-21" aria-hidden="true" tabindex="-1"></a><span class="co"># The driver&#39;s changes, lagged 1 to L quarters, enter the growth equation:</span></span>
-<span id="cb35-22"><a href="#cb35-22" aria-hidden="true" tabindex="-1"></a><span class="co">#   diff(y)_t = mu + b_1 dx_{t-1} + ... + b_L dx_{t-L} + ARMA.</span></span>
-<span id="cb35-23"><a href="#cb35-23" aria-hidden="true" tabindex="-1"></a><span class="co"># They enter in levels as the lagged levels x_{t-1}, ..., x_{t-L}, which</span></span>
-<span id="cb35-24"><a href="#cb35-24" aria-hidden="true" tabindex="-1"></a><span class="co"># Arima() differences together with y. L = 0 means no driver.</span></span>
-<span id="cb35-25"><a href="#cb35-25" aria-hidden="true" tabindex="-1"></a>block_driver <span class="ot">&lt;-</span> <span class="fu">list</span>(<span class="at">rent =</span> <span class="st">&quot;mortgage_rate&quot;</span>, <span class="at">imp_xoil =</span> <span class="cn">NULL</span>, <span class="at">dom_xrent =</span> <span class="st">&quot;policy_rate&quot;</span>)</span>
-<span id="cb35-26"><a href="#cb35-26" aria-hidden="true" tabindex="-1"></a>driver_lag_matrix <span class="ot">&lt;-</span> <span class="cf">function</span>(b, dates, L) {</span>
-<span id="cb35-27"><a href="#cb35-27" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (L <span class="sc">==</span> <span class="dv">0</span> <span class="sc">||</span> <span class="fu">is.null</span>(block_driver[[b]])) <span class="fu">return</span>(<span class="cn">NULL</span>)</span>
-<span id="cb35-28"><a href="#cb35-28" aria-hidden="true" tabindex="-1"></a>  rows <span class="ot">&lt;-</span> <span class="fu">match</span>(dates, quarterly<span class="sc">$</span>date)</span>
-<span id="cb35-29"><a href="#cb35-29" aria-hidden="true" tabindex="-1"></a>  <span class="fu">as.matrix</span>(quarterly[rows, <span class="fu">paste0</span>(block_driver[[b]], <span class="st">&quot;_l&quot;</span>, <span class="dv">1</span><span class="sc">:</span>L)])</span>
-<span id="cb35-30"><a href="#cb35-30" aria-hidden="true" tabindex="-1"></a>}</span>
-<span id="cb35-31"><a href="#cb35-31" aria-hidden="true" tabindex="-1"></a>driver_lags <span class="ot">&lt;-</span> <span class="fu">list</span>(<span class="at">rent =</span> <span class="fu">c</span>(<span class="dv">0</span>, <span class="dv">1</span>, <span class="dv">2</span>, <span class="dv">4</span>), <span class="at">imp_xoil =</span> <span class="dv">0</span>, <span class="at">dom_xrent =</span> <span class="fu">c</span>(<span class="dv">0</span>, <span class="dv">1</span>, <span class="dv">2</span>, <span class="dv">4</span>))</span>
-<span id="cb35-32"><a href="#cb35-32" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb35-33"><a href="#cb35-33" aria-hidden="true" tabindex="-1"></a><span class="co"># Candidates: ARIMA(p,1,q) with drift, p = 0..3, q = 0..2 (12 models),</span></span>
-<span id="cb35-34"><a href="#cb35-34" aria-hidden="true" tabindex="-1"></a><span class="co"># plus the strong-franc dummy for imported goods, and 0, 1, 2 or 4 lags of</span></span>
-<span id="cb35-35"><a href="#cb35-35" aria-hidden="true" tabindex="-1"></a><span class="co"># the driver for rents and domestic goods (48 models each). BIC chooses the</span></span>
-<span id="cb35-36"><a href="#cb35-36" aria-hidden="true" tabindex="-1"></a><span class="co"># orders and the number of driver lags together, all on the same sample.</span></span>
-<span id="cb35-37"><a href="#cb35-37" aria-hidden="true" tabindex="-1"></a><span class="co"># No seasonal term: the series are seasonally adjusted.</span></span>
-<span id="cb35-38"><a href="#cb35-38" aria-hidden="true" tabindex="-1"></a>grid <span class="ot">&lt;-</span> <span class="fu">expand_grid</span>(<span class="at">p =</span> <span class="dv">0</span><span class="sc">:</span><span class="dv">3</span>, <span class="at">q =</span> <span class="dv">0</span><span class="sc">:</span><span class="dv">2</span>)</span>
-<span id="cb35-39"><a href="#cb35-39" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb35-40"><a href="#cb35-40" aria-hidden="true" tabindex="-1"></a>fit_grid <span class="ot">&lt;-</span> <span class="cf">function</span>(y, <span class="at">xreg =</span> <span class="cn">NULL</span>, <span class="at">L =</span> <span class="dv">0</span>) {</span>
-<span id="cb35-41"><a href="#cb35-41" aria-hidden="true" tabindex="-1"></a>  <span class="fu">pmap</span>(grid, \(p, q) {</span>
-<span id="cb35-42"><a href="#cb35-42" aria-hidden="true" tabindex="-1"></a>    fit <span class="ot">&lt;-</span> <span class="fu">tryCatch</span>(<span class="fu">Arima</span>(y, <span class="at">order =</span> <span class="fu">c</span>(p, <span class="dv">1</span>, q), <span class="at">include.drift =</span> <span class="cn">TRUE</span>, <span class="at">xreg =</span> xreg),</span>
-<span id="cb35-43"><a href="#cb35-43" aria-hidden="true" tabindex="-1"></a>                    <span class="at">error =</span> <span class="cf">function</span>(e) <span class="cn">NULL</span>)</span>
-<span id="cb35-44"><a href="#cb35-44" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> (<span class="fu">is.null</span>(fit)) <span class="fu">return</span>(<span class="cn">NULL</span>)</span>
-<span id="cb35-45"><a href="#cb35-45" aria-hidden="true" tabindex="-1"></a>    <span class="fu">tibble</span>(<span class="at">p =</span> p, <span class="at">q =</span> q, <span class="at">L =</span> L, <span class="at">aic =</span> fit<span class="sc">$</span>aic, <span class="at">bic =</span> fit<span class="sc">$</span>bic,</span>
-<span id="cb35-46"><a href="#cb35-46" aria-hidden="true" tabindex="-1"></a>           <span class="co"># Ljung-Box on residuals, 8 lags (2 years): H0 = no autocorrelation</span></span>
-<span id="cb35-47"><a href="#cb35-47" aria-hidden="true" tabindex="-1"></a>           <span class="at">lb_p =</span> <span class="fu">Box.test</span>(<span class="fu">residuals</span>(fit), <span class="at">lag =</span> <span class="dv">8</span>, <span class="at">type =</span> <span class="st">&quot;Ljung-Box&quot;</span>,</span>
-<span id="cb35-48"><a href="#cb35-48" aria-hidden="true" tabindex="-1"></a>                           <span class="at">fitdf =</span> p <span class="sc">+</span> q)<span class="sc">$</span>p.value)</span>
-<span id="cb35-49"><a href="#cb35-49" aria-hidden="true" tabindex="-1"></a>  }) <span class="sc">%&gt;%</span> <span class="fu">list_rbind</span>()</span>
-<span id="cb35-50"><a href="#cb35-50" aria-hidden="true" tabindex="-1"></a>}</span>
-<span id="cb35-51"><a href="#cb35-51" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb35-52"><a href="#cb35-52" aria-hidden="true" tabindex="-1"></a>arima_grid <span class="ot">&lt;-</span> <span class="fu">imap</span>(arima_vars, \(v, b) {</span>
-<span id="cb35-53"><a href="#cb35-53" aria-hidden="true" tabindex="-1"></a>  <span class="fu">map</span>(driver_lags[[b]], \(L)</span>
-<span id="cb35-54"><a href="#cb35-54" aria-hidden="true" tabindex="-1"></a>    <span class="fu">fit_grid</span>(<span class="fu">to_ts</span>(sample_2000[[v]]),</span>
-<span id="cb35-55"><a href="#cb35-55" aria-hidden="true" tabindex="-1"></a>             <span class="fu">cbind</span>(block_xreg[[b]], <span class="fu">driver_lag_matrix</span>(b, sample_2000<span class="sc">$</span>date, L)), L)) <span class="sc">%&gt;%</span></span>
-<span id="cb35-56"><a href="#cb35-56" aria-hidden="true" tabindex="-1"></a>    <span class="fu">list_rbind</span>() <span class="sc">%&gt;%</span></span>
-<span id="cb35-57"><a href="#cb35-57" aria-hidden="true" tabindex="-1"></a>    <span class="fu">mutate</span>(<span class="at">block =</span> blocks[[b]], <span class="at">.before =</span> <span class="dv">1</span>)</span>
-<span id="cb35-58"><a href="#cb35-58" aria-hidden="true" tabindex="-1"></a>}) <span class="sc">%&gt;%</span></span>
-<span id="cb35-59"><a href="#cb35-59" aria-hidden="true" tabindex="-1"></a>  <span class="fu">list_rbind</span>()</span>
-<span id="cb35-60"><a href="#cb35-60" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb35-61"><a href="#cb35-61" aria-hidden="true" tabindex="-1"></a><span class="co"># Best 3 models by BIC in each block</span></span>
-<span id="cb35-62"><a href="#cb35-62" aria-hidden="true" tabindex="-1"></a>arima_grid <span class="sc">%&gt;%</span></span>
-<span id="cb35-63"><a href="#cb35-63" aria-hidden="true" tabindex="-1"></a>  <span class="fu">group_by</span>(block) <span class="sc">%&gt;%</span></span>
-<span id="cb35-64"><a href="#cb35-64" aria-hidden="true" tabindex="-1"></a>  <span class="fu">slice_min</span>(bic, <span class="at">n =</span> <span class="dv">3</span>) <span class="sc">%&gt;%</span></span>
-<span id="cb35-65"><a href="#cb35-65" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="fu">across</span>(<span class="fu">c</span>(aic, bic, lb_p), <span class="sc">~</span> <span class="fu">round</span>(.x, <span class="dv">3</span>))) <span class="sc">%&gt;%</span></span>
-<span id="cb35-66"><a href="#cb35-66" aria-hidden="true" tabindex="-1"></a>  <span class="fu">as.data.frame</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb35-19"><a href="#cb35-19" aria-hidden="true" tabindex="-1"></a><span class="co">#   rents:                the mortgage rate (in %),</span></span>
+<span id="cb35-20"><a href="#cb35-20" aria-hidden="true" tabindex="-1"></a><span class="co">#   imported excl. oil:   euro-area goods prices in CHF (log x 100),</span></span>
+<span id="cb35-21"><a href="#cb35-21" aria-hidden="true" tabindex="-1"></a><span class="co">#   domestic excl. rents: the euro-area HICP (log x 100).</span></span>
+<span id="cb35-22"><a href="#cb35-22" aria-hidden="true" tabindex="-1"></a><span class="co"># Two ways to enter a driver x in the growth equation:</span></span>
+<span id="cb35-23"><a href="#cb35-23" aria-hidden="true" tabindex="-1"></a><span class="co">#   &quot;lagL&quot;: its changes lagged 1 to L quarters, one coefficient each,</span></span>
+<span id="cb35-24"><a href="#cb35-24" aria-hidden="true" tabindex="-1"></a><span class="co">#           diff(y)_t = mu + b_1 dx_{t-1} + ... + b_L dx_{t-L} + ARMA;</span></span>
+<span id="cb35-25"><a href="#cb35-25" aria-hidden="true" tabindex="-1"></a><span class="co">#   &quot;sumK&quot;: its change over K quarters, lagged once, one coefficient,</span></span>
+<span id="cb35-26"><a href="#cb35-26" aria-hidden="true" tabindex="-1"></a><span class="co">#           diff(y)_t = mu + b (x_{t-1} - x_{t-1-K}) + ARMA</span></span>
+<span id="cb35-27"><a href="#cb35-27" aria-hidden="true" tabindex="-1"></a><span class="co">#           (with K = 4: last quarter&#39;s year-on-year change of the driver).</span></span>
+<span id="cb35-28"><a href="#cb35-28" aria-hidden="true" tabindex="-1"></a><span class="co"># Both enter in levels (lagged levels, or their sum), which Arima()</span></span>
+<span id="cb35-29"><a href="#cb35-29" aria-hidden="true" tabindex="-1"></a><span class="co"># differences together with y. &quot;none&quot; means no driver.</span></span>
+<span id="cb35-30"><a href="#cb35-30" aria-hidden="true" tabindex="-1"></a>block_driver <span class="ot">&lt;-</span> <span class="fu">list</span>(<span class="at">rent =</span> <span class="st">&quot;mortgage_rate&quot;</span>, <span class="at">imp_xoil =</span> <span class="st">&quot;ea_goods_chf&quot;</span>, <span class="at">dom_xrent =</span> <span class="st">&quot;hicp_ea&quot;</span>)</span>
+<span id="cb35-31"><a href="#cb35-31" aria-hidden="true" tabindex="-1"></a>driver_design <span class="ot">&lt;-</span> <span class="cf">function</span>(b, dates, form) {</span>
+<span id="cb35-32"><a href="#cb35-32" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (form <span class="sc">==</span> <span class="st">&quot;none&quot;</span>) <span class="fu">return</span>(<span class="cn">NULL</span>)</span>
+<span id="cb35-33"><a href="#cb35-33" aria-hidden="true" tabindex="-1"></a>  rows <span class="ot">&lt;-</span> <span class="fu">match</span>(dates, quarterly<span class="sc">$</span>date)</span>
+<span id="cb35-34"><a href="#cb35-34" aria-hidden="true" tabindex="-1"></a>  k <span class="ot">&lt;-</span> <span class="fu">as.integer</span>(<span class="fu">sub</span>(<span class="st">&quot;^(lag|sum)&quot;</span>, <span class="st">&quot;&quot;</span>, form))</span>
+<span id="cb35-35"><a href="#cb35-35" aria-hidden="true" tabindex="-1"></a>  X <span class="ot">&lt;-</span> <span class="fu">as.matrix</span>(quarterly[rows, <span class="fu">paste0</span>(block_driver[[b]], <span class="st">&quot;_l&quot;</span>, <span class="dv">1</span><span class="sc">:</span>k)])</span>
+<span id="cb35-36"><a href="#cb35-36" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (<span class="fu">startsWith</span>(form, <span class="st">&quot;sum&quot;</span>)) X <span class="ot">&lt;-</span> <span class="fu">cbind</span>(<span class="at">driver_sum =</span> <span class="fu">rowSums</span>(X))</span>
+<span id="cb35-37"><a href="#cb35-37" aria-hidden="true" tabindex="-1"></a>  X</span>
+<span id="cb35-38"><a href="#cb35-38" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb35-39"><a href="#cb35-39" aria-hidden="true" tabindex="-1"></a><span class="co"># Candidate forms per block. Euro-area goods prices start in 1999Q4, so only</span></span>
+<span id="cb35-40"><a href="#cb35-40" aria-hidden="true" tabindex="-1"></a><span class="co"># one lag is available for the whole sample.</span></span>
+<span id="cb35-41"><a href="#cb35-41" aria-hidden="true" tabindex="-1"></a>driver_forms <span class="ot">&lt;-</span> <span class="fu">list</span>(<span class="at">rent      =</span> <span class="fu">c</span>(<span class="st">&quot;none&quot;</span>, <span class="st">&quot;lag1&quot;</span>, <span class="st">&quot;lag2&quot;</span>, <span class="st">&quot;lag4&quot;</span>),</span>
+<span id="cb35-42"><a href="#cb35-42" aria-hidden="true" tabindex="-1"></a>                     <span class="at">imp_xoil  =</span> <span class="fu">c</span>(<span class="st">&quot;none&quot;</span>, <span class="st">&quot;lag1&quot;</span>),</span>
+<span id="cb35-43"><a href="#cb35-43" aria-hidden="true" tabindex="-1"></a>                     <span class="at">dom_xrent =</span> <span class="fu">c</span>(<span class="st">&quot;none&quot;</span>, <span class="st">&quot;lag1&quot;</span>, <span class="st">&quot;lag4&quot;</span>, <span class="st">&quot;sum2&quot;</span>, <span class="st">&quot;sum4&quot;</span>))</span>
+<span id="cb35-44"><a href="#cb35-44" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb35-45"><a href="#cb35-45" aria-hidden="true" tabindex="-1"></a><span class="co"># Candidates: ARIMA(p,1,q) with drift, p = 0..3, q = 0..2 (12 models),</span></span>
+<span id="cb35-46"><a href="#cb35-46" aria-hidden="true" tabindex="-1"></a><span class="co"># plus the strong-franc dummy for imported goods, for each form of the</span></span>
+<span id="cb35-47"><a href="#cb35-47" aria-hidden="true" tabindex="-1"></a><span class="co"># driver. BIC chooses the orders and the driver form together, all on the</span></span>
+<span id="cb35-48"><a href="#cb35-48" aria-hidden="true" tabindex="-1"></a><span class="co"># same sample. No seasonal term: the series are seasonally adjusted.</span></span>
+<span id="cb35-49"><a href="#cb35-49" aria-hidden="true" tabindex="-1"></a>grid <span class="ot">&lt;-</span> <span class="fu">expand_grid</span>(<span class="at">p =</span> <span class="dv">0</span><span class="sc">:</span><span class="dv">3</span>, <span class="at">q =</span> <span class="dv">0</span><span class="sc">:</span><span class="dv">2</span>)</span>
+<span id="cb35-50"><a href="#cb35-50" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb35-51"><a href="#cb35-51" aria-hidden="true" tabindex="-1"></a>fit_grid <span class="ot">&lt;-</span> <span class="cf">function</span>(y, <span class="at">xreg =</span> <span class="cn">NULL</span>, <span class="at">form =</span> <span class="st">&quot;none&quot;</span>) {</span>
+<span id="cb35-52"><a href="#cb35-52" aria-hidden="true" tabindex="-1"></a>  <span class="fu">pmap</span>(grid, \(p, q) {</span>
+<span id="cb35-53"><a href="#cb35-53" aria-hidden="true" tabindex="-1"></a>    fit <span class="ot">&lt;-</span> <span class="fu">tryCatch</span>(<span class="fu">Arima</span>(y, <span class="at">order =</span> <span class="fu">c</span>(p, <span class="dv">1</span>, q), <span class="at">include.drift =</span> <span class="cn">TRUE</span>, <span class="at">xreg =</span> xreg),</span>
+<span id="cb35-54"><a href="#cb35-54" aria-hidden="true" tabindex="-1"></a>                    <span class="at">error =</span> <span class="cf">function</span>(e) <span class="cn">NULL</span>)</span>
+<span id="cb35-55"><a href="#cb35-55" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> (<span class="fu">is.null</span>(fit)) <span class="fu">return</span>(<span class="cn">NULL</span>)</span>
+<span id="cb35-56"><a href="#cb35-56" aria-hidden="true" tabindex="-1"></a>    <span class="fu">tibble</span>(<span class="at">p =</span> p, <span class="at">q =</span> q, <span class="at">driver =</span> form, <span class="at">aic =</span> fit<span class="sc">$</span>aic, <span class="at">bic =</span> fit<span class="sc">$</span>bic,</span>
+<span id="cb35-57"><a href="#cb35-57" aria-hidden="true" tabindex="-1"></a>           <span class="co"># Ljung-Box on residuals, 8 lags (2 years): H0 = no autocorrelation</span></span>
+<span id="cb35-58"><a href="#cb35-58" aria-hidden="true" tabindex="-1"></a>           <span class="at">lb_p =</span> <span class="fu">Box.test</span>(<span class="fu">residuals</span>(fit), <span class="at">lag =</span> <span class="dv">8</span>, <span class="at">type =</span> <span class="st">&quot;Ljung-Box&quot;</span>,</span>
+<span id="cb35-59"><a href="#cb35-59" aria-hidden="true" tabindex="-1"></a>                           <span class="at">fitdf =</span> p <span class="sc">+</span> q)<span class="sc">$</span>p.value)</span>
+<span id="cb35-60"><a href="#cb35-60" aria-hidden="true" tabindex="-1"></a>  }) <span class="sc">%&gt;%</span> <span class="fu">list_rbind</span>()</span>
+<span id="cb35-61"><a href="#cb35-61" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb35-62"><a href="#cb35-62" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb35-63"><a href="#cb35-63" aria-hidden="true" tabindex="-1"></a>arima_grid <span class="ot">&lt;-</span> <span class="fu">imap</span>(arima_vars, \(v, b) {</span>
+<span id="cb35-64"><a href="#cb35-64" aria-hidden="true" tabindex="-1"></a>  <span class="fu">map</span>(driver_forms[[b]], \(form)</span>
+<span id="cb35-65"><a href="#cb35-65" aria-hidden="true" tabindex="-1"></a>    <span class="fu">fit_grid</span>(<span class="fu">to_ts</span>(sample_2000[[v]]),</span>
+<span id="cb35-66"><a href="#cb35-66" aria-hidden="true" tabindex="-1"></a>             <span class="fu">cbind</span>(block_xreg[[b]], <span class="fu">driver_design</span>(b, sample_2000<span class="sc">$</span>date, form)), form)) <span class="sc">%&gt;%</span></span>
+<span id="cb35-67"><a href="#cb35-67" aria-hidden="true" tabindex="-1"></a>    <span class="fu">list_rbind</span>() <span class="sc">%&gt;%</span></span>
+<span id="cb35-68"><a href="#cb35-68" aria-hidden="true" tabindex="-1"></a>    <span class="fu">mutate</span>(<span class="at">block =</span> blocks[[b]], <span class="at">.before =</span> <span class="dv">1</span>)</span>
+<span id="cb35-69"><a href="#cb35-69" aria-hidden="true" tabindex="-1"></a>}) <span class="sc">%&gt;%</span></span>
+<span id="cb35-70"><a href="#cb35-70" aria-hidden="true" tabindex="-1"></a>  <span class="fu">list_rbind</span>()</span>
+<span id="cb35-71"><a href="#cb35-71" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb35-72"><a href="#cb35-72" aria-hidden="true" tabindex="-1"></a><span class="co"># Best 3 models by BIC in each block</span></span>
+<span id="cb35-73"><a href="#cb35-73" aria-hidden="true" tabindex="-1"></a>arima_grid <span class="sc">%&gt;%</span></span>
+<span id="cb35-74"><a href="#cb35-74" aria-hidden="true" tabindex="-1"></a>  <span class="fu">group_by</span>(block) <span class="sc">%&gt;%</span></span>
+<span id="cb35-75"><a href="#cb35-75" aria-hidden="true" tabindex="-1"></a>  <span class="fu">slice_min</span>(bic, <span class="at">n =</span> <span class="dv">3</span>) <span class="sc">%&gt;%</span></span>
+<span id="cb35-76"><a href="#cb35-76" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="fu">across</span>(<span class="fu">c</span>(aic, bic, lb_p), <span class="sc">~</span> <span class="fu">round</span>(.x, <span class="dv">3</span>))) <span class="sc">%&gt;%</span></span>
+<span id="cb35-77"><a href="#cb35-77" aria-hidden="true" tabindex="-1"></a>  <span class="fu">as.data.frame</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
-<pre><code>                 block p q L     aic     bic  lb_p
-1 Domestic excl. rents 1 1 1 -53.517 -40.200 0.198
-2 Domestic excl. rents 2 0 1 -53.467 -40.149 0.141
-3 Domestic excl. rents 2 2 1 -58.734 -40.090 0.670
-4   Imported excl. oil 0 2 0 175.193 188.511 0.198
-5   Imported excl. oil 2 0 0 175.414 188.731 0.284
-6   Imported excl. oil 2 1 0 175.456 191.437 0.216
-7                Rents 3 0 2 -67.774 -49.130 0.686
-8                Rents 3 1 2 -67.708 -46.400 0.841
-9                Rents 3 0 4 -68.606 -44.635 0.818</code></pre>
+<pre><code>                 block p q driver     aic     bic  lb_p
+1 Domestic excl. rents 0 0   sum4 -64.573 -56.582 0.037
+2 Domestic excl. rents 1 0   sum4 -67.060 -56.407 0.310
+3 Domestic excl. rents 0 1   sum4 -66.128 -55.475 0.201
+4   Imported excl. oil 2 0   lag1 168.441 184.422 0.390
+5   Imported excl. oil 0 2   lag1 169.383 185.364 0.273
+6   Imported excl. oil 2 1   lag1 168.702 187.347 0.222
+7                Rents 3 0   lag2 -67.774 -49.130 0.686
+8                Rents 3 1   lag2 -67.708 -46.400 0.841
+9                Rents 3 0   lag4 -68.606 -44.635 0.818</code></pre>
 </div>
 </div>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb37"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb37-1"><a href="#cb37-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Chosen model of each block: lowest BIC</span></span>
-<span id="cb37-2"><a href="#cb37-2" aria-hidden="true" tabindex="-1"></a>best <span class="ot">&lt;-</span> arima_grid <span class="sc">%&gt;%</span> <span class="fu">group_by</span>(block) <span class="sc">%&gt;%</span> <span class="fu">slice_min</span>(bic, <span class="at">n =</span> <span class="dv">1</span>) <span class="sc">%&gt;%</span> <span class="fu">ungroup</span>()</span>
-<span id="cb37-3"><a href="#cb37-3" aria-hidden="true" tabindex="-1"></a>arima_orders <span class="ot">&lt;-</span> <span class="fu">map</span>(<span class="fu">names</span>(arima_vars), \(b) {</span>
-<span id="cb37-4"><a href="#cb37-4" aria-hidden="true" tabindex="-1"></a>  row <span class="ot">&lt;-</span> <span class="fu">filter</span>(best, block <span class="sc">==</span> blocks[[b]])</span>
-<span id="cb37-5"><a href="#cb37-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">c</span>(row<span class="sc">$</span>p, <span class="dv">1</span>, row<span class="sc">$</span>q)</span>
-<span id="cb37-6"><a href="#cb37-6" aria-hidden="true" tabindex="-1"></a>}) <span class="sc">%&gt;%</span> <span class="fu">set_names</span>(<span class="fu">names</span>(arima_vars))</span>
-<span id="cb37-7"><a href="#cb37-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb37-8"><a href="#cb37-8" aria-hidden="true" tabindex="-1"></a><span class="co"># Chosen number of driver lags per block (0 = no driver)</span></span>
-<span id="cb37-9"><a href="#cb37-9" aria-hidden="true" tabindex="-1"></a>chosen_lags <span class="ot">&lt;-</span> <span class="fu">map_dbl</span>(<span class="fu">names</span>(arima_vars), \(b) <span class="fu">filter</span>(best, block <span class="sc">==</span> blocks[[b]])<span class="sc">$</span>L) <span class="sc">%&gt;%</span></span>
-<span id="cb37-10"><a href="#cb37-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">set_names</span>(<span class="fu">names</span>(arima_vars))</span>
-<span id="cb37-11"><a href="#cb37-11" aria-hidden="true" tabindex="-1"></a>chosen_lags</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb37"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb37-1"><a href="#cb37-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Chosen model of each block: lowest BIC among the models whose residuals</span></span>
+<span id="cb37-2"><a href="#cb37-2" aria-hidden="true" tabindex="-1"></a><span class="co"># show no autocorrelation (Ljung-Box p &gt;= 0.05)</span></span>
+<span id="cb37-3"><a href="#cb37-3" aria-hidden="true" tabindex="-1"></a>best <span class="ot">&lt;-</span> arima_grid <span class="sc">%&gt;%</span> <span class="fu">filter</span>(lb_p <span class="sc">&gt;=</span> <span class="fl">0.05</span>) <span class="sc">%&gt;%</span> <span class="fu">group_by</span>(block) <span class="sc">%&gt;%</span> <span class="fu">slice_min</span>(bic, <span class="at">n =</span> <span class="dv">1</span>) <span class="sc">%&gt;%</span> <span class="fu">ungroup</span>()</span>
+<span id="cb37-4"><a href="#cb37-4" aria-hidden="true" tabindex="-1"></a>arima_orders <span class="ot">&lt;-</span> <span class="fu">map</span>(<span class="fu">names</span>(arima_vars), \(b) {</span>
+<span id="cb37-5"><a href="#cb37-5" aria-hidden="true" tabindex="-1"></a>  row <span class="ot">&lt;-</span> <span class="fu">filter</span>(best, block <span class="sc">==</span> blocks[[b]])</span>
+<span id="cb37-6"><a href="#cb37-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">c</span>(row<span class="sc">$</span>p, <span class="dv">1</span>, row<span class="sc">$</span>q)</span>
+<span id="cb37-7"><a href="#cb37-7" aria-hidden="true" tabindex="-1"></a>}) <span class="sc">%&gt;%</span> <span class="fu">set_names</span>(<span class="fu">names</span>(arima_vars))</span>
+<span id="cb37-8"><a href="#cb37-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb37-9"><a href="#cb37-9" aria-hidden="true" tabindex="-1"></a><span class="co"># Chosen driver form per block (&quot;none&quot; = no driver)</span></span>
+<span id="cb37-10"><a href="#cb37-10" aria-hidden="true" tabindex="-1"></a>chosen_forms <span class="ot">&lt;-</span> <span class="fu">map_chr</span>(<span class="fu">names</span>(arima_vars), \(b) <span class="fu">filter</span>(best, block <span class="sc">==</span> blocks[[b]])<span class="sc">$</span>driver) <span class="sc">%&gt;%</span></span>
+<span id="cb37-11"><a href="#cb37-11" aria-hidden="true" tabindex="-1"></a>  <span class="fu">set_names</span>(<span class="fu">names</span>(arima_vars))</span>
+<span id="cb37-12"><a href="#cb37-12" aria-hidden="true" tabindex="-1"></a>chosen_forms</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>     rent  imp_xoil dom_xrent 
-        2         0         1 </code></pre>
+   &quot;lag2&quot;    &quot;lag1&quot;    &quot;sum4&quot; </code></pre>
 </div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb39"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb39-1"><a href="#cb39-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Regressors of each chosen model: dummy and/or driver lags</span></span>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb39"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb39-1"><a href="#cb39-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Regressors of each chosen model: dummy and/or driver</span></span>
 <span id="cb39-2"><a href="#cb39-2" aria-hidden="true" tabindex="-1"></a>model_xreg <span class="ot">&lt;-</span> <span class="cf">function</span>(b, dates) {</span>
 <span id="cb39-3"><a href="#cb39-3" aria-hidden="true" tabindex="-1"></a>  dummy <span class="ot">&lt;-</span> <span class="cf">if</span> (b <span class="sc">==</span> <span class="st">&quot;imp_xoil&quot;</span>) <span class="fu">strong_franc</span>(dates) <span class="cf">else</span> <span class="cn">NULL</span></span>
-<span id="cb39-4"><a href="#cb39-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">cbind</span>(dummy, <span class="fu">driver_lag_matrix</span>(b, dates, chosen_lags[[b]]))</span>
+<span id="cb39-4"><a href="#cb39-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">cbind</span>(dummy, <span class="fu">driver_design</span>(b, dates, chosen_forms[[b]]))</span>
 <span id="cb39-5"><a href="#cb39-5" aria-hidden="true" tabindex="-1"></a>}</span>
 <span id="cb39-6"><a href="#cb39-6" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb39-7"><a href="#cb39-7" aria-hidden="true" tabindex="-1"></a><span class="co"># Re-estimate the chosen models, used for the diagnostics (section 7).</span></span>
@@ -2834,79 +2847,85 @@ The following objects are masked from &#39;package:base&#39;:
 <span id="cb39-10"><a href="#cb39-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">Arima</span>(<span class="fu">to_ts</span>(sample_2000[[arima_vars[[b]]]]), <span class="at">order =</span> ord, <span class="at">include.drift =</span> <span class="cn">TRUE</span>,</span>
 <span id="cb39-11"><a href="#cb39-11" aria-hidden="true" tabindex="-1"></a>        <span class="at">xreg =</span> <span class="fu">model_xreg</span>(b, sample_2000<span class="sc">$</span>date)))</span>
 <span id="cb39-12"><a href="#cb39-12" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb39-13"><a href="#cb39-13" aria-hidden="true" tabindex="-1"></a><span class="co"># Rents: the chosen model against the best model without the mortgage rate</span></span>
+<span id="cb39-13"><a href="#cb39-13" aria-hidden="true" tabindex="-1"></a><span class="co"># Each block: best model for each driver form (lowest BIC, Ljung-Box p &gt;= 0.05)</span></span>
 <span id="cb39-14"><a href="#cb39-14" aria-hidden="true" tabindex="-1"></a>arima_grid <span class="sc">%&gt;%</span></span>
-<span id="cb39-15"><a href="#cb39-15" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(block <span class="sc">==</span> blocks[[<span class="st">&quot;rent&quot;</span>]]) <span class="sc">%&gt;%</span></span>
-<span id="cb39-16"><a href="#cb39-16" aria-hidden="true" tabindex="-1"></a>  <span class="fu">group_by</span>(<span class="at">with_rate =</span> L <span class="sc">&gt;</span> <span class="dv">0</span>) <span class="sc">%&gt;%</span></span>
+<span id="cb39-15"><a href="#cb39-15" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(lb_p <span class="sc">&gt;=</span> <span class="fl">0.05</span>) <span class="sc">%&gt;%</span></span>
+<span id="cb39-16"><a href="#cb39-16" aria-hidden="true" tabindex="-1"></a>  <span class="fu">group_by</span>(block, driver) <span class="sc">%&gt;%</span></span>
 <span id="cb39-17"><a href="#cb39-17" aria-hidden="true" tabindex="-1"></a>  <span class="fu">slice_min</span>(bic, <span class="at">n =</span> <span class="dv">1</span>) <span class="sc">%&gt;%</span></span>
-<span id="cb39-18"><a href="#cb39-18" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="fu">across</span>(<span class="fu">c</span>(aic, bic, lb_p), <span class="sc">~</span> <span class="fu">round</span>(.x, <span class="dv">3</span>))) <span class="sc">%&gt;%</span></span>
-<span id="cb39-19"><a href="#cb39-19" aria-hidden="true" tabindex="-1"></a>  <span class="fu">as.data.frame</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb39-18"><a href="#cb39-18" aria-hidden="true" tabindex="-1"></a>  <span class="fu">arrange</span>(block, bic) <span class="sc">%&gt;%</span></span>
+<span id="cb39-19"><a href="#cb39-19" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="fu">across</span>(<span class="fu">c</span>(aic, bic, lb_p), <span class="sc">~</span> <span class="fu">round</span>(.x, <span class="dv">3</span>))) <span class="sc">%&gt;%</span></span>
+<span id="cb39-20"><a href="#cb39-20" aria-hidden="true" tabindex="-1"></a>  <span class="fu">as.data.frame</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
-<pre><code>  block p q L     aic     bic  lb_p with_rate
-1 Rents 3 0 0 -33.944 -20.627 0.834     FALSE
-2 Rents 3 0 2 -67.774 -49.130 0.686      TRUE</code></pre>
+<pre><code>                  block p q driver     aic     bic  lb_p
+1  Domestic excl. rents 1 0   sum4 -67.060 -56.407 0.310
+2  Domestic excl. rents 1 0   lag4 -62.214 -43.570 0.279
+3  Domestic excl. rents 2 2   sum2 -60.044 -41.400 0.638
+4  Domestic excl. rents 1 1   none -46.975 -36.321 0.187
+5  Domestic excl. rents 1 1   lag1 -48.192 -34.875 0.324
+6    Imported excl. oil 2 0   lag1 168.441 184.422 0.390
+7    Imported excl. oil 0 2   none 175.193 188.511 0.198
+8                 Rents 3 0   lag2 -67.774 -49.130 0.686
+9                 Rents 3 0   lag4 -68.606 -44.635 0.818
+10                Rents 3 0   lag1 -48.346 -32.366 0.807
+11                Rents 3 0   none -33.944 -20.627 0.834</code></pre>
 </div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb41"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb41-1"><a href="#cb41-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Domestic goods: best model with the policy rate (any number of lags) against</span></span>
-<span id="cb41-2"><a href="#cb41-2" aria-hidden="true" tabindex="-1"></a><span class="co"># the best model without it</span></span>
-<span id="cb41-3"><a href="#cb41-3" aria-hidden="true" tabindex="-1"></a>arima_grid <span class="sc">%&gt;%</span></span>
-<span id="cb41-4"><a href="#cb41-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(block <span class="sc">==</span> blocks[[<span class="st">&quot;dom_xrent&quot;</span>]]) <span class="sc">%&gt;%</span></span>
-<span id="cb41-5"><a href="#cb41-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">group_by</span>(<span class="at">with_policy_rate =</span> L <span class="sc">&gt;</span> <span class="dv">0</span>) <span class="sc">%&gt;%</span></span>
-<span id="cb41-6"><a href="#cb41-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">slice_min</span>(bic, <span class="at">n =</span> <span class="dv">1</span>) <span class="sc">%&gt;%</span></span>
-<span id="cb41-7"><a href="#cb41-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="fu">across</span>(<span class="fu">c</span>(aic, bic, lb_p), <span class="sc">~</span> <span class="fu">round</span>(.x, <span class="dv">3</span>))) <span class="sc">%&gt;%</span></span>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb41"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb41-1"><a href="#cb41-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Coefficients of the chosen models</span></span>
+<span id="cb41-2"><a href="#cb41-2" aria-hidden="true" tabindex="-1"></a><span class="fu">imap</span>(best_fits, \(fit, b) {</span>
+<span id="cb41-3"><a href="#cb41-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">tibble</span>(<span class="at">block =</span> blocks[[b]], <span class="at">term =</span> <span class="fu">names</span>(<span class="fu">coef</span>(fit)), <span class="at">estimate =</span> <span class="fu">coef</span>(fit),</span>
+<span id="cb41-4"><a href="#cb41-4" aria-hidden="true" tabindex="-1"></a>         <span class="at">t =</span> <span class="fu">coef</span>(fit) <span class="sc">/</span> <span class="fu">sqrt</span>(<span class="fu">diag</span>(fit<span class="sc">$</span>var.coef)))</span>
+<span id="cb41-5"><a href="#cb41-5" aria-hidden="true" tabindex="-1"></a>}) <span class="sc">%&gt;%</span></span>
+<span id="cb41-6"><a href="#cb41-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">list_rbind</span>() <span class="sc">%&gt;%</span></span>
+<span id="cb41-7"><a href="#cb41-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="fu">across</span>(<span class="fu">where</span>(is.double), <span class="sc">~</span> <span class="fu">round</span>(.x, <span class="dv">3</span>))) <span class="sc">%&gt;%</span></span>
 <span id="cb41-8"><a href="#cb41-8" aria-hidden="true" tabindex="-1"></a>  <span class="fu">as.data.frame</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
-<pre><code>                 block p q L     aic     bic  lb_p with_policy_rate
-1 Domestic excl. rents 1 1 0 -46.975 -36.321 0.187            FALSE
-2 Domestic excl. rents 1 1 1 -53.517 -40.200 0.198             TRUE</code></pre>
-</div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb43"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb43-1"><a href="#cb43-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Coefficients of the chosen rents model</span></span>
-<span id="cb43-2"><a href="#cb43-2" aria-hidden="true" tabindex="-1"></a>fit_rent <span class="ot">&lt;-</span> best_fits[[<span class="st">&quot;rent&quot;</span>]]</span>
-<span id="cb43-3"><a href="#cb43-3" aria-hidden="true" tabindex="-1"></a><span class="fu">tibble</span>(<span class="at">term =</span> <span class="fu">names</span>(<span class="fu">coef</span>(fit_rent)), <span class="at">estimate =</span> <span class="fu">coef</span>(fit_rent),</span>
-<span id="cb43-4"><a href="#cb43-4" aria-hidden="true" tabindex="-1"></a>       <span class="at">t =</span> <span class="fu">coef</span>(fit_rent) <span class="sc">/</span> <span class="fu">sqrt</span>(<span class="fu">diag</span>(fit_rent<span class="sc">$</span>var.coef))) <span class="sc">%&gt;%</span></span>
-<span id="cb43-5"><a href="#cb43-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="fu">across</span>(<span class="fu">where</span>(is.double), <span class="sc">~</span> <span class="fu">round</span>(.x, <span class="dv">3</span>))) <span class="sc">%&gt;%</span></span>
-<span id="cb43-6"><a href="#cb43-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">as.data.frame</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="cell-output cell-output-stdout">
-<pre><code>              term estimate      t
-1              ar1    0.779  9.040
-2              ar2   -0.627 -6.269
-3              ar3    0.487  5.496
-4            drift    0.399  9.209
-5 mortgage_rate_l1    1.072  7.061
-6 mortgage_rate_l2    0.766  5.012</code></pre>
+<pre><code>                  block             term estimate      t
+1                 Rents              ar1    0.779  9.040
+2                 Rents              ar2   -0.627 -6.269
+3                 Rents              ar3    0.487  5.496
+4                 Rents            drift    0.399  9.209
+5                 Rents mortgage_rate_l1    1.072  7.061
+6                 Rents mortgage_rate_l2    0.766  5.012
+7    Imported excl. oil              ar1    0.067  0.730
+8    Imported excl. oil              ar2    0.401  4.349
+9    Imported excl. oil            drift   -0.007 -0.066
+10   Imported excl. oil     strong_franc   -0.438 -2.408
+11   Imported excl. oil  ea_goods_chf_l1    0.065  3.079
+12 Domestic excl. rents              ar1    0.203  2.142
+13 Domestic excl. rents            drift   -0.032 -0.985
+14 Domestic excl. rents       driver_sum    0.086  7.133</code></pre>
 </div>
 </div>
-<p>We select the model with the lowest BIC, which penalises additional parameters more than the AIC and therefore favours parsimonious models, and check the residuals with a Ljung-Box test.</p>
+<p>We select the model with the lowest BIC, which penalises additional parameters more than the AIC and therefore favours parsimonious models, among the models whose residuals show no autocorrelation (Ljung-Box p ≥ 0.05). BIC chooses the ARMA orders and the form of the driver together.</p>
 <p><strong>Rents: ARIMA(3,1,0) with drift and the mortgage rate (lags 1 and 2).</strong> BIC selects the mortgage rate with two lags, and the same AR orders as without it. The fit improves strongly (BIC −49.1, against −20.6 for the best model without the rate). A rise of 1 pp in the mortgage rate raises rent growth by about 1.1 pp in the following quarter and 0.8 pp in the quarter after (t = 7.1 and 5.0), in line with the legal pass-through of rate changes to rents with a delay of one to two quarters (notice periods and the quarterly rent survey). The drift (0.40 % per quarter, about 1.6 % per year) now measures rent growth at a constant mortgage rate. The residuals show no autocorrelation.</p>
-<p><strong>Imported excl. oil: ARIMA(0,1,2) with drift and a dummy for 2009Q1–2016Q4.</strong> The strong-franc period is a temporary regime: after the franc’s appreciation in 2011 and the removal of the EUR/CHF floor in 2015, import prices fell for several years. The dummy shifts the mean growth of imported goods during these years only. It is significant: growth was 0.53 pp lower per quarter (t = −3.3). Outside this period the drift is close to zero (0.03 % per quarter, not significant), and this is the growth used in the forecast, where the dummy is zero. Including the dummy also improves the fit (BIC 188.5, against 191.5 for the best model without dummy). The second MA term is significant (0.40, t = 4.1), and the residuals show no autocorrelation (Ljung-Box p = 0.20).</p>
-<p><strong>Domestic excl. rents: ARIMA(1,1,1) with drift.</strong> Both coefficients are significant (ar1 = 0.83, ma1 = −0.45) and the residuals pass the Ljung-Box test (p = 0.19). The drift of 0.15 % per quarter (about 0.6 % per year) is significant (t = 2.6).</p>
-<p>The SNB policy rate improves the domestic model, and BIC selects it: the best model is ARIMA(1,1,1) with one lag of the policy rate (BIC −40.2, against −36.3 without it). A rise of 1 pp in the policy rate is followed by 0.22 pp higher domestic inflation in the next quarter (t = 3.0). The positive sign does not mean that higher rates raise prices: the SNB raises its rate when it expects inflationary pressure, so the rate signals inflation that is about to show up in domestic prices. The AR and MA coefficients and the drift are almost unchanged, and the residuals show no autocorrelation.</p>
+<p><strong>Imported excl. oil: ARIMA(2,1,0) with drift, the strong-franc dummy and euro-area goods prices in CHF (one lag).</strong> Imported consumer goods come mostly from the euro area, so their Swiss price follows euro-area goods prices converted into francs. BIC selects this driver (BIC 184.4, against 188.5 for the best model without it): a 1 % rise of euro-area goods prices in CHF raises imported-goods inflation by 0.065 pp in the next quarter (t = 3.1). The exchange rate is part of the driver, but the strong-franc dummy stays significant (−0.44 pp per quarter in 2009–2016, t = −2.4): the driver explains only part of the price fall of those years. The drift is about zero (−0.01 % per quarter), the second AR term is significant (0.40, t = 4.3), and the residuals show no autocorrelation (Ljung-Box p = 0.39). In the forecast the driver grows at its average quarterly change since 2000.</p>
+<p><strong>Domestic excl. rents: ARIMA(1,1,0) with drift and euro-area inflation (change of the euro-area HICP over the four previous quarters).</strong> Swiss domestic prices follow euro-area inflation with a delay, through imported inputs, wages and price-setting. This driver improves the model more than any other we tested: BIC −56.4, against −36.3 for the best model without it (−43.6 with four separate lags, −41.4 with a two-quarter change). One percentage point of euro-area inflation over the past year raises domestic inflation by 0.086 pp per quarter in the following quarter (t = 7.1), i.e. about 0.35 pp per year. With the driver, the drift is about zero (−0.03 % per quarter, not significant): the long-run inflation of domestic goods is now explained by euro-area inflation. In the forecast the euro-area HICP grows at its average quarterly change since 2000 (about 2 % per year), so euro-area inflation returns to its long-run rate after the observed quarters. The model with the lowest BIC overall, ARIMA(0,1,0) with the same driver, is not selected because its residuals are autocorrelated (Ljung-Box p = 0.04).</p>
 </section>
 <section id="oil-products-cointegration-and-ecm" class="level1">
 <h1>6. Oil products: cointegration and ECM</h1>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb45"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb45-1"><a href="#cb45-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Oil block variables (logs x 100), from 2000Q1</span></span>
-<span id="cb45-2"><a href="#cb45-2" aria-hidden="true" tabindex="-1"></a>oil <span class="ot">&lt;-</span> sample_2000 <span class="sc">%&gt;%</span></span>
-<span id="cb45-3"><a href="#cb45-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">transmute</span>(date,</span>
-<span id="cb45-4"><a href="#cb45-4" aria-hidden="true" tabindex="-1"></a>            <span class="at">oil   =</span> sa_oil,           <span class="co"># CPI oil products, seasonally adjusted</span></span>
-<span id="cb45-5"><a href="#cb45-5" aria-hidden="true" tabindex="-1"></a>            <span class="at">brent =</span> l_brent_usd,      <span class="co"># Brent, USD per barrel</span></span>
-<span id="cb45-6"><a href="#cb45-6" aria-hidden="true" tabindex="-1"></a>            <span class="at">usd   =</span> l_chf_per_usd,    <span class="co"># CHF per USD</span></span>
-<span id="cb45-7"><a href="#cb45-7" aria-hidden="true" tabindex="-1"></a>            <span class="at">trend =</span> <span class="fu">row_number</span>())     <span class="co"># linear trend (1, 2, 3, ...)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb43"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb43-1"><a href="#cb43-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Oil block variables (logs x 100), from 2000Q1</span></span>
+<span id="cb43-2"><a href="#cb43-2" aria-hidden="true" tabindex="-1"></a>oil <span class="ot">&lt;-</span> sample_2000 <span class="sc">%&gt;%</span></span>
+<span id="cb43-3"><a href="#cb43-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">transmute</span>(date,</span>
+<span id="cb43-4"><a href="#cb43-4" aria-hidden="true" tabindex="-1"></a>            <span class="at">oil   =</span> sa_oil,           <span class="co"># CPI oil products, seasonally adjusted</span></span>
+<span id="cb43-5"><a href="#cb43-5" aria-hidden="true" tabindex="-1"></a>            <span class="at">brent =</span> l_brent_usd,      <span class="co"># Brent, USD per barrel</span></span>
+<span id="cb43-6"><a href="#cb43-6" aria-hidden="true" tabindex="-1"></a>            <span class="at">usd   =</span> l_chf_per_usd,    <span class="co"># CHF per USD</span></span>
+<span id="cb43-7"><a href="#cb43-7" aria-hidden="true" tabindex="-1"></a>            <span class="at">trend =</span> <span class="fu">row_number</span>())     <span class="co"># linear trend (1, 2, 3, ...)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <section id="long-run-relation-static-regression-in-levels" class="level3">
 <h3 class="anchored" data-anchor-id="long-run-relation-static-regression-in-levels">Long-run relation (static regression in levels)</h3>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb46"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb46-1"><a href="#cb46-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Without and with a linear trend; the trend captures slowly rising</span></span>
-<span id="cb46-2"><a href="#cb46-2" aria-hidden="true" tabindex="-1"></a><span class="co"># taxes and margins (mineral oil tax, CO2 levy since 2008)</span></span>
-<span id="cb46-3"><a href="#cb46-3" aria-hidden="true" tabindex="-1"></a>lr_const <span class="ot">&lt;-</span> <span class="fu">lm</span>(oil <span class="sc">~</span> brent <span class="sc">+</span> usd,         <span class="at">data =</span> oil)</span>
-<span id="cb46-4"><a href="#cb46-4" aria-hidden="true" tabindex="-1"></a>lr_trend <span class="ot">&lt;-</span> <span class="fu">lm</span>(oil <span class="sc">~</span> brent <span class="sc">+</span> usd <span class="sc">+</span> trend, <span class="at">data =</span> oil)</span>
-<span id="cb46-5"><a href="#cb46-5" aria-hidden="true" tabindex="-1"></a><span class="fu">summary</span>(lr_const)<span class="sc">$</span>coefficients</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb44"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb44-1"><a href="#cb44-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Without and with a linear trend; the trend captures slowly rising</span></span>
+<span id="cb44-2"><a href="#cb44-2" aria-hidden="true" tabindex="-1"></a><span class="co"># taxes and margins (mineral oil tax, CO2 levy since 2008)</span></span>
+<span id="cb44-3"><a href="#cb44-3" aria-hidden="true" tabindex="-1"></a>lr_const <span class="ot">&lt;-</span> <span class="fu">lm</span>(oil <span class="sc">~</span> brent <span class="sc">+</span> usd,         <span class="at">data =</span> oil)</span>
+<span id="cb44-4"><a href="#cb44-4" aria-hidden="true" tabindex="-1"></a>lr_trend <span class="ot">&lt;-</span> <span class="fu">lm</span>(oil <span class="sc">~</span> brent <span class="sc">+</span> usd <span class="sc">+</span> trend, <span class="at">data =</span> oil)</span>
+<span id="cb44-5"><a href="#cb44-5" aria-hidden="true" tabindex="-1"></a><span class="fu">summary</span>(lr_const)<span class="sc">$</span>coefficients</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>                Estimate Std. Error   t value     Pr(&gt;|t|)
 (Intercept) 310.21083601 9.33424288 33.233637 3.318315e-57
 brent         0.34035586 0.02207031 15.421433 1.252003e-28
 usd          -0.09007667 0.05105682 -1.764244 8.062713e-02</code></pre>
 </div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb48"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb48-1"><a href="#cb48-1" aria-hidden="true" tabindex="-1"></a><span class="fu">summary</span>(lr_trend)<span class="sc">$</span>coefficients</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb46"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb46-1"><a href="#cb46-1" aria-hidden="true" tabindex="-1"></a><span class="fu">summary</span>(lr_trend)<span class="sc">$</span>coefficients</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>               Estimate Std. Error  t value     Pr(&gt;|t|)
 (Intercept) 249.5865305 6.66020170 37.47432 7.816291e-62
@@ -2921,18 +2940,18 @@ trend         0.4110606 0.02755830 14.91604 1.740775e-27</code></pre>
 <section id="engle-granger-cointegration-test" class="level3">
 <h3 class="anchored" data-anchor-id="engle-granger-cointegration-test">Engle-Granger cointegration test</h3>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb50"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb50-1"><a href="#cb50-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Is the long-run residual (the gap) stationary?</span></span>
-<span id="cb50-2"><a href="#cb50-2" aria-hidden="true" tabindex="-1"></a><span class="co"># ADF on the residuals, no constant (they have mean 0 by construction).</span></span>
-<span id="cb50-3"><a href="#cb50-3" aria-hidden="true" tabindex="-1"></a><span class="co"># Critical values are not the usual ADF ones, because the residuals come</span></span>
-<span id="cb50-4"><a href="#cb50-4" aria-hidden="true" tabindex="-1"></a><span class="co"># from an estimated regression. MacKinnon (2010), 3 variables, 5% level:</span></span>
-<span id="cb50-5"><a href="#cb50-5" aria-hidden="true" tabindex="-1"></a><span class="co"># -3.74 (constant), -4.10 (constant + trend).</span></span>
-<span id="cb50-6"><a href="#cb50-6" aria-hidden="true" tabindex="-1"></a>eg_stat <span class="ot">&lt;-</span> <span class="cf">function</span>(fit) {</span>
-<span id="cb50-7"><a href="#cb50-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">ur.df</span>(<span class="fu">residuals</span>(fit), <span class="at">type =</span> <span class="st">&quot;none&quot;</span>, <span class="at">lags =</span> <span class="dv">4</span>, <span class="at">selectlags =</span> <span class="st">&quot;BIC&quot;</span>)<span class="sc">@</span>teststat[<span class="dv">1</span>]</span>
-<span id="cb50-8"><a href="#cb50-8" aria-hidden="true" tabindex="-1"></a>}</span>
-<span id="cb50-9"><a href="#cb50-9" aria-hidden="true" tabindex="-1"></a><span class="fu">tibble</span>(<span class="at">long_run =</span> <span class="fu">c</span>(<span class="st">&quot;constant&quot;</span>, <span class="st">&quot;constant + trend&quot;</span>),</span>
-<span id="cb50-10"><a href="#cb50-10" aria-hidden="true" tabindex="-1"></a>       <span class="at">eg_stat  =</span> <span class="fu">c</span>(<span class="fu">eg_stat</span>(lr_const), <span class="fu">eg_stat</span>(lr_trend)),</span>
-<span id="cb50-11"><a href="#cb50-11" aria-hidden="true" tabindex="-1"></a>       <span class="at">cv_5pct  =</span> <span class="fu">c</span>(<span class="sc">-</span><span class="fl">3.74</span>, <span class="sc">-</span><span class="fl">4.10</span>)) <span class="sc">%&gt;%</span></span>
-<span id="cb50-12"><a href="#cb50-12" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">cointegrated =</span> eg_stat <span class="sc">&lt;</span> cv_5pct)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb48"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb48-1"><a href="#cb48-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Is the long-run residual (the gap) stationary?</span></span>
+<span id="cb48-2"><a href="#cb48-2" aria-hidden="true" tabindex="-1"></a><span class="co"># ADF on the residuals, no constant (they have mean 0 by construction).</span></span>
+<span id="cb48-3"><a href="#cb48-3" aria-hidden="true" tabindex="-1"></a><span class="co"># Critical values are not the usual ADF ones, because the residuals come</span></span>
+<span id="cb48-4"><a href="#cb48-4" aria-hidden="true" tabindex="-1"></a><span class="co"># from an estimated regression. MacKinnon (2010), 3 variables, 5% level:</span></span>
+<span id="cb48-5"><a href="#cb48-5" aria-hidden="true" tabindex="-1"></a><span class="co"># -3.74 (constant), -4.10 (constant + trend).</span></span>
+<span id="cb48-6"><a href="#cb48-6" aria-hidden="true" tabindex="-1"></a>eg_stat <span class="ot">&lt;-</span> <span class="cf">function</span>(fit) {</span>
+<span id="cb48-7"><a href="#cb48-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">ur.df</span>(<span class="fu">residuals</span>(fit), <span class="at">type =</span> <span class="st">&quot;none&quot;</span>, <span class="at">lags =</span> <span class="dv">4</span>, <span class="at">selectlags =</span> <span class="st">&quot;BIC&quot;</span>)<span class="sc">@</span>teststat[<span class="dv">1</span>]</span>
+<span id="cb48-8"><a href="#cb48-8" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb48-9"><a href="#cb48-9" aria-hidden="true" tabindex="-1"></a><span class="fu">tibble</span>(<span class="at">long_run =</span> <span class="fu">c</span>(<span class="st">&quot;constant&quot;</span>, <span class="st">&quot;constant + trend&quot;</span>),</span>
+<span id="cb48-10"><a href="#cb48-10" aria-hidden="true" tabindex="-1"></a>       <span class="at">eg_stat  =</span> <span class="fu">c</span>(<span class="fu">eg_stat</span>(lr_const), <span class="fu">eg_stat</span>(lr_trend)),</span>
+<span id="cb48-11"><a href="#cb48-11" aria-hidden="true" tabindex="-1"></a>       <span class="at">cv_5pct  =</span> <span class="fu">c</span>(<span class="sc">-</span><span class="fl">3.74</span>, <span class="sc">-</span><span class="fl">4.10</span>)) <span class="sc">%&gt;%</span></span>
+<span id="cb48-12"><a href="#cb48-12" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">cointegrated =</span> eg_stat <span class="sc">&lt;</span> cv_5pct)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code># A tibble: 2 x 4
   long_run         eg_stat cv_5pct cointegrated
@@ -2946,11 +2965,11 @@ trend         0.4110606 0.02755830 14.91604 1.740775e-27</code></pre>
 <section id="johansen-trace-test-system-approach-robustness-check" class="level3">
 <h3 class="anchored" data-anchor-id="johansen-trace-test-system-approach-robustness-check">Johansen trace test (system approach, robustness check)</h3>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb52"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb52-1"><a href="#cb52-1" aria-hidden="true" tabindex="-1"></a><span class="co"># r = number of cointegrating relations; reject &quot;r = 0&quot; if stat &gt; critical value.</span></span>
-<span id="cb52-2"><a href="#cb52-2" aria-hidden="true" tabindex="-1"></a><span class="co"># K = 2 lags in levels, trend in the cointegrating relation.</span></span>
-<span id="cb52-3"><a href="#cb52-3" aria-hidden="true" tabindex="-1"></a>johansen <span class="ot">&lt;-</span> <span class="fu">ca.jo</span>(oil[, <span class="fu">c</span>(<span class="st">&quot;oil&quot;</span>, <span class="st">&quot;brent&quot;</span>, <span class="st">&quot;usd&quot;</span>)], <span class="at">type =</span> <span class="st">&quot;trace&quot;</span>,</span>
-<span id="cb52-4"><a href="#cb52-4" aria-hidden="true" tabindex="-1"></a>                  <span class="at">ecdet =</span> <span class="st">&quot;trend&quot;</span>, <span class="at">K =</span> <span class="dv">2</span>, <span class="at">spec =</span> <span class="st">&quot;transitory&quot;</span>)</span>
-<span id="cb52-5"><a href="#cb52-5" aria-hidden="true" tabindex="-1"></a><span class="fu">cbind</span>(<span class="at">stat =</span> <span class="fu">round</span>(johansen<span class="sc">@</span>teststat, <span class="dv">2</span>), johansen<span class="sc">@</span>cval)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb50"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb50-1"><a href="#cb50-1" aria-hidden="true" tabindex="-1"></a><span class="co"># r = number of cointegrating relations; reject &quot;r = 0&quot; if stat &gt; critical value.</span></span>
+<span id="cb50-2"><a href="#cb50-2" aria-hidden="true" tabindex="-1"></a><span class="co"># K = 2 lags in levels, trend in the cointegrating relation.</span></span>
+<span id="cb50-3"><a href="#cb50-3" aria-hidden="true" tabindex="-1"></a>johansen <span class="ot">&lt;-</span> <span class="fu">ca.jo</span>(oil[, <span class="fu">c</span>(<span class="st">&quot;oil&quot;</span>, <span class="st">&quot;brent&quot;</span>, <span class="st">&quot;usd&quot;</span>)], <span class="at">type =</span> <span class="st">&quot;trace&quot;</span>,</span>
+<span id="cb50-4"><a href="#cb50-4" aria-hidden="true" tabindex="-1"></a>                  <span class="at">ecdet =</span> <span class="st">&quot;trend&quot;</span>, <span class="at">K =</span> <span class="dv">2</span>, <span class="at">spec =</span> <span class="st">&quot;transitory&quot;</span>)</span>
+<span id="cb50-5"><a href="#cb50-5" aria-hidden="true" tabindex="-1"></a><span class="fu">cbind</span>(<span class="at">stat =</span> <span class="fu">round</span>(johansen<span class="sc">@</span>teststat, <span class="dv">2</span>), johansen<span class="sc">@</span>cval)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>          stat 10pct  5pct  1pct
 r &lt;= 2 |  6.16 10.49 12.25 16.26
@@ -2963,32 +2982,32 @@ r = 0  | 44.14 39.06 42.44 48.45</code></pre>
 <section id="are-brent-and-usd-exogenous" class="level3">
 <h3 class="anchored" data-anchor-id="are-brent-and-usd-exogenous">Are Brent and USD exogenous?</h3>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb54"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb54-1"><a href="#cb54-1" aria-hidden="true" tabindex="-1"></a><span class="co"># The single-equation ECM treats Brent and USD as given. Two checks:</span></span>
-<span id="cb54-2"><a href="#cb54-2" aria-hidden="true" tabindex="-1"></a><span class="co"># (a) Loadings of the VECM: alpha measures how strongly each variable</span></span>
-<span id="cb54-3"><a href="#cb54-3" aria-hidden="true" tabindex="-1"></a><span class="co">#     adjusts to the long-run gap. Only oil products should adjust, i.e.</span></span>
-<span id="cb54-4"><a href="#cb54-4" aria-hidden="true" tabindex="-1"></a><span class="co">#     alpha should be significant for oil and not for Brent or USD.</span></span>
-<span id="cb54-5"><a href="#cb54-5" aria-hidden="true" tabindex="-1"></a><span class="co">#     H0 (per equation) = alpha = 0.</span></span>
-<span id="cb54-6"><a href="#cb54-6" aria-hidden="true" tabindex="-1"></a>vecm <span class="ot">&lt;-</span> <span class="fu">cajorls</span>(johansen, <span class="at">r =</span> <span class="dv">1</span>)<span class="sc">$</span>rlm</span>
-<span id="cb54-7"><a href="#cb54-7" aria-hidden="true" tabindex="-1"></a><span class="fu">map</span>(<span class="fu">summary</span>(vecm), \(s) s<span class="sc">$</span>coefficients[<span class="st">&quot;ect1&quot;</span>, ]) <span class="sc">%&gt;%</span></span>
-<span id="cb54-8"><a href="#cb54-8" aria-hidden="true" tabindex="-1"></a>  <span class="fu">bind_rows</span>(<span class="at">.id =</span> <span class="st">&quot;equation&quot;</span>) <span class="sc">%&gt;%</span></span>
-<span id="cb54-9"><a href="#cb54-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="fu">across</span>(<span class="fu">where</span>(is.double), <span class="sc">~</span> <span class="fu">round</span>(.x, <span class="dv">3</span>))) <span class="sc">%&gt;%</span></span>
-<span id="cb54-10"><a href="#cb54-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">as.data.frame</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb52"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb52-1"><a href="#cb52-1" aria-hidden="true" tabindex="-1"></a><span class="co"># The single-equation ECM treats Brent and USD as given. Two checks:</span></span>
+<span id="cb52-2"><a href="#cb52-2" aria-hidden="true" tabindex="-1"></a><span class="co"># (a) Loadings of the VECM: alpha measures how strongly each variable</span></span>
+<span id="cb52-3"><a href="#cb52-3" aria-hidden="true" tabindex="-1"></a><span class="co">#     adjusts to the long-run gap. Only oil products should adjust, i.e.</span></span>
+<span id="cb52-4"><a href="#cb52-4" aria-hidden="true" tabindex="-1"></a><span class="co">#     alpha should be significant for oil and not for Brent or USD.</span></span>
+<span id="cb52-5"><a href="#cb52-5" aria-hidden="true" tabindex="-1"></a><span class="co">#     H0 (per equation) = alpha = 0.</span></span>
+<span id="cb52-6"><a href="#cb52-6" aria-hidden="true" tabindex="-1"></a>vecm <span class="ot">&lt;-</span> <span class="fu">cajorls</span>(johansen, <span class="at">r =</span> <span class="dv">1</span>)<span class="sc">$</span>rlm</span>
+<span id="cb52-7"><a href="#cb52-7" aria-hidden="true" tabindex="-1"></a><span class="fu">map</span>(<span class="fu">summary</span>(vecm), \(s) s<span class="sc">$</span>coefficients[<span class="st">&quot;ect1&quot;</span>, ]) <span class="sc">%&gt;%</span></span>
+<span id="cb52-8"><a href="#cb52-8" aria-hidden="true" tabindex="-1"></a>  <span class="fu">bind_rows</span>(<span class="at">.id =</span> <span class="st">&quot;equation&quot;</span>) <span class="sc">%&gt;%</span></span>
+<span id="cb52-9"><a href="#cb52-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="fu">across</span>(<span class="fu">where</span>(is.double), <span class="sc">~</span> <span class="fu">round</span>(.x, <span class="dv">3</span>))) <span class="sc">%&gt;%</span></span>
+<span id="cb52-10"><a href="#cb52-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">as.data.frame</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>          equation Estimate Std. Error t value Pr(&gt;|t|)
 1   Response oil.d   -0.447      0.178  -2.510    0.014
 2 Response brent.d   -0.083      0.521  -0.160    0.873
 3   Response usd.d    0.069      0.113   0.607    0.545</code></pre>
 </div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb56"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb56-1"><a href="#cb56-1" aria-hidden="true" tabindex="-1"></a><span class="co"># (b) No feedback: past changes in oil product prices do not help predict</span></span>
-<span id="cb56-2"><a href="#cb56-2" aria-hidden="true" tabindex="-1"></a><span class="co">#     Brent or USD (Granger causality, 4 lags = one year).</span></span>
-<span id="cb56-3"><a href="#cb56-3" aria-hidden="true" tabindex="-1"></a><span class="co">#     H0 = oil products do not Granger-cause the driver.</span></span>
-<span id="cb56-4"><a href="#cb56-4" aria-hidden="true" tabindex="-1"></a>oil_diff <span class="ot">&lt;-</span> oil <span class="sc">%&gt;%</span></span>
-<span id="cb56-5"><a href="#cb56-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">transmute</span>(<span class="at">d_oil =</span> oil <span class="sc">-</span> <span class="fu">lag</span>(oil), <span class="at">d_brent =</span> brent <span class="sc">-</span> <span class="fu">lag</span>(brent), <span class="at">d_usd =</span> usd <span class="sc">-</span> <span class="fu">lag</span>(usd)) <span class="sc">%&gt;%</span></span>
-<span id="cb56-6"><a href="#cb56-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">drop_na</span>()</span>
-<span id="cb56-7"><a href="#cb56-7" aria-hidden="true" tabindex="-1"></a><span class="fu">tibble</span>(<span class="at">driver  =</span> <span class="fu">c</span>(<span class="st">&quot;Brent&quot;</span>, <span class="st">&quot;USD&quot;</span>),</span>
-<span id="cb56-8"><a href="#cb56-8" aria-hidden="true" tabindex="-1"></a>       <span class="at">p_value =</span> <span class="fu">c</span>(<span class="fu">grangertest</span>(d_brent <span class="sc">~</span> d_oil, <span class="at">order =</span> <span class="dv">4</span>, <span class="at">data =</span> oil_diff)<span class="sc">$</span><span class="st">`</span><span class="at">Pr(&gt;F)</span><span class="st">`</span>[<span class="dv">2</span>],</span>
-<span id="cb56-9"><a href="#cb56-9" aria-hidden="true" tabindex="-1"></a>                   <span class="fu">grangertest</span>(d_usd   <span class="sc">~</span> d_oil, <span class="at">order =</span> <span class="dv">4</span>, <span class="at">data =</span> oil_diff)<span class="sc">$</span><span class="st">`</span><span class="at">Pr(&gt;F)</span><span class="st">`</span>[<span class="dv">2</span>])) <span class="sc">%&gt;%</span></span>
-<span id="cb56-10"><a href="#cb56-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">p_value =</span> <span class="fu">round</span>(p_value, <span class="dv">3</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb54"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb54-1"><a href="#cb54-1" aria-hidden="true" tabindex="-1"></a><span class="co"># (b) No feedback: past changes in oil product prices do not help predict</span></span>
+<span id="cb54-2"><a href="#cb54-2" aria-hidden="true" tabindex="-1"></a><span class="co">#     Brent or USD (Granger causality, 4 lags = one year).</span></span>
+<span id="cb54-3"><a href="#cb54-3" aria-hidden="true" tabindex="-1"></a><span class="co">#     H0 = oil products do not Granger-cause the driver.</span></span>
+<span id="cb54-4"><a href="#cb54-4" aria-hidden="true" tabindex="-1"></a>oil_diff <span class="ot">&lt;-</span> oil <span class="sc">%&gt;%</span></span>
+<span id="cb54-5"><a href="#cb54-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">transmute</span>(<span class="at">d_oil =</span> oil <span class="sc">-</span> <span class="fu">lag</span>(oil), <span class="at">d_brent =</span> brent <span class="sc">-</span> <span class="fu">lag</span>(brent), <span class="at">d_usd =</span> usd <span class="sc">-</span> <span class="fu">lag</span>(usd)) <span class="sc">%&gt;%</span></span>
+<span id="cb54-6"><a href="#cb54-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">drop_na</span>()</span>
+<span id="cb54-7"><a href="#cb54-7" aria-hidden="true" tabindex="-1"></a><span class="fu">tibble</span>(<span class="at">driver  =</span> <span class="fu">c</span>(<span class="st">&quot;Brent&quot;</span>, <span class="st">&quot;USD&quot;</span>),</span>
+<span id="cb54-8"><a href="#cb54-8" aria-hidden="true" tabindex="-1"></a>       <span class="at">p_value =</span> <span class="fu">c</span>(<span class="fu">grangertest</span>(d_brent <span class="sc">~</span> d_oil, <span class="at">order =</span> <span class="dv">4</span>, <span class="at">data =</span> oil_diff)<span class="sc">$</span><span class="st">`</span><span class="at">Pr(&gt;F)</span><span class="st">`</span>[<span class="dv">2</span>],</span>
+<span id="cb54-9"><a href="#cb54-9" aria-hidden="true" tabindex="-1"></a>                   <span class="fu">grangertest</span>(d_usd   <span class="sc">~</span> d_oil, <span class="at">order =</span> <span class="dv">4</span>, <span class="at">data =</span> oil_diff)<span class="sc">$</span><span class="st">`</span><span class="at">Pr(&gt;F)</span><span class="st">`</span>[<span class="dv">2</span>])) <span class="sc">%&gt;%</span></span>
+<span id="cb54-10"><a href="#cb54-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">p_value =</span> <span class="fu">round</span>(p_value, <span class="dv">3</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code># A tibble: 2 x 2
   driver p_value
@@ -3007,9 +3026,9 @@ r = 0  | 44.14 39.06 42.44 48.45</code></pre>
 <section id="same-effect-of-brent-and-of-the-exchange-rate" class="level3">
 <h3 class="anchored" data-anchor-id="same-effect-of-brent-and-of-the-exchange-rate">Same effect of Brent and of the exchange rate?</h3>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb58"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb58-1"><a href="#cb58-1" aria-hidden="true" tabindex="-1"></a><span class="co"># If b_brent = b_usd, only Brent in CHF matters. Re-parametrised so that the</span></span>
-<span id="cb58-2"><a href="#cb58-2" aria-hidden="true" tabindex="-1"></a><span class="co"># coefficient on usd is b_usd - b_brent: H0 = this coefficient is 0.</span></span>
-<span id="cb58-3"><a href="#cb58-3" aria-hidden="true" tabindex="-1"></a><span class="fu">summary</span>(<span class="fu">lm</span>(oil <span class="sc">~</span> <span class="fu">I</span>(brent <span class="sc">+</span> usd) <span class="sc">+</span> usd <span class="sc">+</span> trend, <span class="at">data =</span> oil))<span class="sc">$</span>coefficients[<span class="st">&quot;usd&quot;</span>, ]</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb56"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb56-1"><a href="#cb56-1" aria-hidden="true" tabindex="-1"></a><span class="co"># If b_brent = b_usd, only Brent in CHF matters. Re-parametrised so that the</span></span>
+<span id="cb56-2"><a href="#cb56-2" aria-hidden="true" tabindex="-1"></a><span class="co"># coefficient on usd is b_usd - b_brent: H0 = this coefficient is 0.</span></span>
+<span id="cb56-3"><a href="#cb56-3" aria-hidden="true" tabindex="-1"></a><span class="fu">summary</span>(<span class="fu">lm</span>(oil <span class="sc">~</span> <span class="fu">I</span>(brent <span class="sc">+</span> usd) <span class="sc">+</span> usd <span class="sc">+</span> trend, <span class="at">data =</span> oil))<span class="sc">$</span>coefficients[<span class="st">&quot;usd&quot;</span>, ]</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>    Estimate   Std. Error      t value     Pr(&gt;|t|) 
 0.1782081686 0.0458880238 3.8835441977 0.0001820802 </code></pre>
@@ -3020,45 +3039,45 @@ r = 0  | 44.14 39.06 42.44 48.45</code></pre>
 <section id="short-run-dynamics-ecm-and-lag-selection" class="level3">
 <h3 class="anchored" data-anchor-id="short-run-dynamics-ecm-and-lag-selection">Short-run dynamics: ECM and lag selection</h3>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb60"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb60-1"><a href="#cb60-1" aria-hidden="true" tabindex="-1"></a><span class="co"># d_oil_t = c + alpha * ect_(t-1) + b * d_brent_t + g * d_usd_t</span></span>
-<span id="cb60-2"><a href="#cb60-2" aria-hidden="true" tabindex="-1"></a><span class="co">#           + L lags of d_oil, d_brent and d_usd</span></span>
-<span id="cb60-3"><a href="#cb60-3" aria-hidden="true" tabindex="-1"></a><span class="co"># ect = residual of the long-run relation with trend (deviation from equilibrium)</span></span>
-<span id="cb60-4"><a href="#cb60-4" aria-hidden="true" tabindex="-1"></a>make_ecm_data <span class="ot">&lt;-</span> <span class="cf">function</span>(oil_data, lr_fit, <span class="at">max_lag =</span> <span class="dv">4</span>) {</span>
-<span id="cb60-5"><a href="#cb60-5" aria-hidden="true" tabindex="-1"></a>  d <span class="ot">&lt;-</span> oil_data <span class="sc">%&gt;%</span></span>
-<span id="cb60-6"><a href="#cb60-6" aria-hidden="true" tabindex="-1"></a>    <span class="fu">mutate</span>(<span class="at">ect_l1  =</span> <span class="fu">lag</span>(<span class="fu">residuals</span>(lr_fit)),</span>
-<span id="cb60-7"><a href="#cb60-7" aria-hidden="true" tabindex="-1"></a>           <span class="at">d_oil   =</span> oil   <span class="sc">-</span> <span class="fu">lag</span>(oil),</span>
-<span id="cb60-8"><a href="#cb60-8" aria-hidden="true" tabindex="-1"></a>           <span class="at">d_brent =</span> brent <span class="sc">-</span> <span class="fu">lag</span>(brent),</span>
-<span id="cb60-9"><a href="#cb60-9" aria-hidden="true" tabindex="-1"></a>           <span class="at">d_usd   =</span> usd   <span class="sc">-</span> <span class="fu">lag</span>(usd))</span>
-<span id="cb60-10"><a href="#cb60-10" aria-hidden="true" tabindex="-1"></a>  <span class="cf">for</span> (i <span class="cf">in</span> <span class="fu">seq_len</span>(max_lag)) {</span>
-<span id="cb60-11"><a href="#cb60-11" aria-hidden="true" tabindex="-1"></a>    d[[<span class="fu">paste0</span>(<span class="st">&quot;d_oil_l&quot;</span>,   i)]] <span class="ot">&lt;-</span> <span class="fu">lag</span>(d<span class="sc">$</span>d_oil,   i)</span>
-<span id="cb60-12"><a href="#cb60-12" aria-hidden="true" tabindex="-1"></a>    d[[<span class="fu">paste0</span>(<span class="st">&quot;d_brent_l&quot;</span>, i)]] <span class="ot">&lt;-</span> <span class="fu">lag</span>(d<span class="sc">$</span>d_brent, i)</span>
-<span id="cb60-13"><a href="#cb60-13" aria-hidden="true" tabindex="-1"></a>    d[[<span class="fu">paste0</span>(<span class="st">&quot;d_usd_l&quot;</span>,   i)]] <span class="ot">&lt;-</span> <span class="fu">lag</span>(d<span class="sc">$</span>d_usd,   i)</span>
-<span id="cb60-14"><a href="#cb60-14" aria-hidden="true" tabindex="-1"></a>  }</span>
-<span id="cb60-15"><a href="#cb60-15" aria-hidden="true" tabindex="-1"></a>  d</span>
-<span id="cb60-16"><a href="#cb60-16" aria-hidden="true" tabindex="-1"></a>}</span>
-<span id="cb60-17"><a href="#cb60-17" aria-hidden="true" tabindex="-1"></a>ecm_data <span class="ot">&lt;-</span> <span class="fu">make_ecm_data</span>(oil, lr_trend)</span>
-<span id="cb60-18"><a href="#cb60-18" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb60-19"><a href="#cb60-19" aria-hidden="true" tabindex="-1"></a>ecm_formula <span class="ot">&lt;-</span> <span class="cf">function</span>(L) {</span>
-<span id="cb60-20"><a href="#cb60-20" aria-hidden="true" tabindex="-1"></a>  lags <span class="ot">&lt;-</span> <span class="cf">if</span> (L <span class="sc">==</span> <span class="dv">0</span>) <span class="cn">NULL</span> <span class="cf">else</span> <span class="fu">paste0</span>(<span class="fu">c</span>(<span class="st">&quot;d_oil_l&quot;</span>, <span class="st">&quot;d_brent_l&quot;</span>, <span class="st">&quot;d_usd_l&quot;</span>), <span class="fu">rep</span>(<span class="dv">1</span><span class="sc">:</span>L, <span class="at">each =</span> <span class="dv">3</span>))</span>
-<span id="cb60-21"><a href="#cb60-21" aria-hidden="true" tabindex="-1"></a>  <span class="fu">reformulate</span>(<span class="fu">c</span>(<span class="st">&quot;ect_l1&quot;</span>, <span class="st">&quot;d_brent&quot;</span>, <span class="st">&quot;d_usd&quot;</span>, lags), <span class="at">response =</span> <span class="st">&quot;d_oil&quot;</span>)</span>
-<span id="cb60-22"><a href="#cb60-22" aria-hidden="true" tabindex="-1"></a>}</span>
-<span id="cb60-23"><a href="#cb60-23" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb60-24"><a href="#cb60-24" aria-hidden="true" tabindex="-1"></a><span class="co"># All models on the same sample (lose the first 5 quarters), so BIC is comparable</span></span>
-<span id="cb60-25"><a href="#cb60-25" aria-hidden="true" tabindex="-1"></a>ecm_sample <span class="ot">&lt;-</span> ecm_data <span class="sc">%&gt;%</span> <span class="fu">slice</span>(<span class="dv">6</span><span class="sc">:</span><span class="fu">n</span>())</span>
-<span id="cb60-26"><a href="#cb60-26" aria-hidden="true" tabindex="-1"></a>ecm_lags <span class="ot">&lt;-</span> <span class="fu">map</span>(<span class="dv">0</span><span class="sc">:</span><span class="dv">4</span>, \(L) {</span>
-<span id="cb60-27"><a href="#cb60-27" aria-hidden="true" tabindex="-1"></a>  fit <span class="ot">&lt;-</span> <span class="fu">lm</span>(<span class="fu">ecm_formula</span>(L), <span class="at">data =</span> ecm_sample)</span>
-<span id="cb60-28"><a href="#cb60-28" aria-hidden="true" tabindex="-1"></a>  <span class="fu">tibble</span>(<span class="at">lags    =</span> L,</span>
-<span id="cb60-29"><a href="#cb60-29" aria-hidden="true" tabindex="-1"></a>         <span class="at">bic     =</span> <span class="fu">BIC</span>(fit),</span>
-<span id="cb60-30"><a href="#cb60-30" aria-hidden="true" tabindex="-1"></a>         <span class="at">alpha   =</span> <span class="fu">coef</span>(fit)[[<span class="st">&quot;ect_l1&quot;</span>]],</span>
-<span id="cb60-31"><a href="#cb60-31" aria-hidden="true" tabindex="-1"></a>         <span class="at">t_alpha =</span> <span class="fu">summary</span>(fit)<span class="sc">$</span>coefficients[<span class="st">&quot;ect_l1&quot;</span>, <span class="st">&quot;t value&quot;</span>],</span>
-<span id="cb60-32"><a href="#cb60-32" aria-hidden="true" tabindex="-1"></a>         <span class="at">r2      =</span> <span class="fu">summary</span>(fit)<span class="sc">$</span>r.squared,</span>
-<span id="cb60-33"><a href="#cb60-33" aria-hidden="true" tabindex="-1"></a>         <span class="at">lb_p    =</span> <span class="fu">Box.test</span>(<span class="fu">residuals</span>(fit), <span class="at">lag =</span> <span class="dv">8</span>, <span class="at">type =</span> <span class="st">&quot;Ljung-Box&quot;</span>)<span class="sc">$</span>p.value)</span>
-<span id="cb60-34"><a href="#cb60-34" aria-hidden="true" tabindex="-1"></a>}) <span class="sc">%&gt;%</span></span>
-<span id="cb60-35"><a href="#cb60-35" aria-hidden="true" tabindex="-1"></a>  <span class="fu">list_rbind</span>() <span class="sc">%&gt;%</span></span>
-<span id="cb60-36"><a href="#cb60-36" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="fu">across</span>(<span class="fu">where</span>(is.double), <span class="sc">~</span> <span class="fu">round</span>(.x, <span class="dv">3</span>)))</span>
-<span id="cb60-37"><a href="#cb60-37" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb60-38"><a href="#cb60-38" aria-hidden="true" tabindex="-1"></a><span class="co"># BIC table: one row per number of lags (lower BIC = better)</span></span>
-<span id="cb60-39"><a href="#cb60-39" aria-hidden="true" tabindex="-1"></a>ecm_lags <span class="sc">%&gt;%</span> <span class="fu">as.data.frame</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb58"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb58-1"><a href="#cb58-1" aria-hidden="true" tabindex="-1"></a><span class="co"># d_oil_t = c + alpha * ect_(t-1) + b * d_brent_t + g * d_usd_t</span></span>
+<span id="cb58-2"><a href="#cb58-2" aria-hidden="true" tabindex="-1"></a><span class="co">#           + L lags of d_oil, d_brent and d_usd</span></span>
+<span id="cb58-3"><a href="#cb58-3" aria-hidden="true" tabindex="-1"></a><span class="co"># ect = residual of the long-run relation with trend (deviation from equilibrium)</span></span>
+<span id="cb58-4"><a href="#cb58-4" aria-hidden="true" tabindex="-1"></a>make_ecm_data <span class="ot">&lt;-</span> <span class="cf">function</span>(oil_data, lr_fit, <span class="at">max_lag =</span> <span class="dv">4</span>) {</span>
+<span id="cb58-5"><a href="#cb58-5" aria-hidden="true" tabindex="-1"></a>  d <span class="ot">&lt;-</span> oil_data <span class="sc">%&gt;%</span></span>
+<span id="cb58-6"><a href="#cb58-6" aria-hidden="true" tabindex="-1"></a>    <span class="fu">mutate</span>(<span class="at">ect_l1  =</span> <span class="fu">lag</span>(<span class="fu">residuals</span>(lr_fit)),</span>
+<span id="cb58-7"><a href="#cb58-7" aria-hidden="true" tabindex="-1"></a>           <span class="at">d_oil   =</span> oil   <span class="sc">-</span> <span class="fu">lag</span>(oil),</span>
+<span id="cb58-8"><a href="#cb58-8" aria-hidden="true" tabindex="-1"></a>           <span class="at">d_brent =</span> brent <span class="sc">-</span> <span class="fu">lag</span>(brent),</span>
+<span id="cb58-9"><a href="#cb58-9" aria-hidden="true" tabindex="-1"></a>           <span class="at">d_usd   =</span> usd   <span class="sc">-</span> <span class="fu">lag</span>(usd))</span>
+<span id="cb58-10"><a href="#cb58-10" aria-hidden="true" tabindex="-1"></a>  <span class="cf">for</span> (i <span class="cf">in</span> <span class="fu">seq_len</span>(max_lag)) {</span>
+<span id="cb58-11"><a href="#cb58-11" aria-hidden="true" tabindex="-1"></a>    d[[<span class="fu">paste0</span>(<span class="st">&quot;d_oil_l&quot;</span>,   i)]] <span class="ot">&lt;-</span> <span class="fu">lag</span>(d<span class="sc">$</span>d_oil,   i)</span>
+<span id="cb58-12"><a href="#cb58-12" aria-hidden="true" tabindex="-1"></a>    d[[<span class="fu">paste0</span>(<span class="st">&quot;d_brent_l&quot;</span>, i)]] <span class="ot">&lt;-</span> <span class="fu">lag</span>(d<span class="sc">$</span>d_brent, i)</span>
+<span id="cb58-13"><a href="#cb58-13" aria-hidden="true" tabindex="-1"></a>    d[[<span class="fu">paste0</span>(<span class="st">&quot;d_usd_l&quot;</span>,   i)]] <span class="ot">&lt;-</span> <span class="fu">lag</span>(d<span class="sc">$</span>d_usd,   i)</span>
+<span id="cb58-14"><a href="#cb58-14" aria-hidden="true" tabindex="-1"></a>  }</span>
+<span id="cb58-15"><a href="#cb58-15" aria-hidden="true" tabindex="-1"></a>  d</span>
+<span id="cb58-16"><a href="#cb58-16" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb58-17"><a href="#cb58-17" aria-hidden="true" tabindex="-1"></a>ecm_data <span class="ot">&lt;-</span> <span class="fu">make_ecm_data</span>(oil, lr_trend)</span>
+<span id="cb58-18"><a href="#cb58-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb58-19"><a href="#cb58-19" aria-hidden="true" tabindex="-1"></a>ecm_formula <span class="ot">&lt;-</span> <span class="cf">function</span>(L) {</span>
+<span id="cb58-20"><a href="#cb58-20" aria-hidden="true" tabindex="-1"></a>  lags <span class="ot">&lt;-</span> <span class="cf">if</span> (L <span class="sc">==</span> <span class="dv">0</span>) <span class="cn">NULL</span> <span class="cf">else</span> <span class="fu">paste0</span>(<span class="fu">c</span>(<span class="st">&quot;d_oil_l&quot;</span>, <span class="st">&quot;d_brent_l&quot;</span>, <span class="st">&quot;d_usd_l&quot;</span>), <span class="fu">rep</span>(<span class="dv">1</span><span class="sc">:</span>L, <span class="at">each =</span> <span class="dv">3</span>))</span>
+<span id="cb58-21"><a href="#cb58-21" aria-hidden="true" tabindex="-1"></a>  <span class="fu">reformulate</span>(<span class="fu">c</span>(<span class="st">&quot;ect_l1&quot;</span>, <span class="st">&quot;d_brent&quot;</span>, <span class="st">&quot;d_usd&quot;</span>, lags), <span class="at">response =</span> <span class="st">&quot;d_oil&quot;</span>)</span>
+<span id="cb58-22"><a href="#cb58-22" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb58-23"><a href="#cb58-23" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb58-24"><a href="#cb58-24" aria-hidden="true" tabindex="-1"></a><span class="co"># All models on the same sample (lose the first 5 quarters), so BIC is comparable</span></span>
+<span id="cb58-25"><a href="#cb58-25" aria-hidden="true" tabindex="-1"></a>ecm_sample <span class="ot">&lt;-</span> ecm_data <span class="sc">%&gt;%</span> <span class="fu">slice</span>(<span class="dv">6</span><span class="sc">:</span><span class="fu">n</span>())</span>
+<span id="cb58-26"><a href="#cb58-26" aria-hidden="true" tabindex="-1"></a>ecm_lags <span class="ot">&lt;-</span> <span class="fu">map</span>(<span class="dv">0</span><span class="sc">:</span><span class="dv">4</span>, \(L) {</span>
+<span id="cb58-27"><a href="#cb58-27" aria-hidden="true" tabindex="-1"></a>  fit <span class="ot">&lt;-</span> <span class="fu">lm</span>(<span class="fu">ecm_formula</span>(L), <span class="at">data =</span> ecm_sample)</span>
+<span id="cb58-28"><a href="#cb58-28" aria-hidden="true" tabindex="-1"></a>  <span class="fu">tibble</span>(<span class="at">lags    =</span> L,</span>
+<span id="cb58-29"><a href="#cb58-29" aria-hidden="true" tabindex="-1"></a>         <span class="at">bic     =</span> <span class="fu">BIC</span>(fit),</span>
+<span id="cb58-30"><a href="#cb58-30" aria-hidden="true" tabindex="-1"></a>         <span class="at">alpha   =</span> <span class="fu">coef</span>(fit)[[<span class="st">&quot;ect_l1&quot;</span>]],</span>
+<span id="cb58-31"><a href="#cb58-31" aria-hidden="true" tabindex="-1"></a>         <span class="at">t_alpha =</span> <span class="fu">summary</span>(fit)<span class="sc">$</span>coefficients[<span class="st">&quot;ect_l1&quot;</span>, <span class="st">&quot;t value&quot;</span>],</span>
+<span id="cb58-32"><a href="#cb58-32" aria-hidden="true" tabindex="-1"></a>         <span class="at">r2      =</span> <span class="fu">summary</span>(fit)<span class="sc">$</span>r.squared,</span>
+<span id="cb58-33"><a href="#cb58-33" aria-hidden="true" tabindex="-1"></a>         <span class="at">lb_p    =</span> <span class="fu">Box.test</span>(<span class="fu">residuals</span>(fit), <span class="at">lag =</span> <span class="dv">8</span>, <span class="at">type =</span> <span class="st">&quot;Ljung-Box&quot;</span>)<span class="sc">$</span>p.value)</span>
+<span id="cb58-34"><a href="#cb58-34" aria-hidden="true" tabindex="-1"></a>}) <span class="sc">%&gt;%</span></span>
+<span id="cb58-35"><a href="#cb58-35" aria-hidden="true" tabindex="-1"></a>  <span class="fu">list_rbind</span>() <span class="sc">%&gt;%</span></span>
+<span id="cb58-36"><a href="#cb58-36" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="fu">across</span>(<span class="fu">where</span>(is.double), <span class="sc">~</span> <span class="fu">round</span>(.x, <span class="dv">3</span>)))</span>
+<span id="cb58-37"><a href="#cb58-37" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb58-38"><a href="#cb58-38" aria-hidden="true" tabindex="-1"></a><span class="co"># BIC table: one row per number of lags (lower BIC = better)</span></span>
+<span id="cb58-39"><a href="#cb58-39" aria-hidden="true" tabindex="-1"></a>ecm_lags <span class="sc">%&gt;%</span> <span class="fu">as.data.frame</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>  lags     bic  alpha t_alpha    r2  lb_p
 1    0 523.355 -0.584  -7.905 0.790 0.166
@@ -3067,15 +3086,15 @@ r = 0  | 44.14 39.06 42.44 48.45</code></pre>
 4    3 536.400 -0.433  -3.864 0.841 0.717
 5    4 548.593 -0.453  -3.631 0.844 0.933</code></pre>
 </div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb62"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb62-1"><a href="#cb62-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Chosen number of lags: lowest BIC</span></span>
-<span id="cb62-2"><a href="#cb62-2" aria-hidden="true" tabindex="-1"></a>ecm_L <span class="ot">&lt;-</span> ecm_lags<span class="sc">$</span>lags[<span class="fu">which.min</span>(ecm_lags<span class="sc">$</span>bic)]</span>
-<span id="cb62-3"><a href="#cb62-3" aria-hidden="true" tabindex="-1"></a>ecm_L</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb60"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb60-1"><a href="#cb60-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Chosen number of lags: lowest BIC</span></span>
+<span id="cb60-2"><a href="#cb60-2" aria-hidden="true" tabindex="-1"></a>ecm_L <span class="ot">&lt;-</span> ecm_lags<span class="sc">$</span>lags[<span class="fu">which.min</span>(ecm_lags<span class="sc">$</span>bic)]</span>
+<span id="cb60-3"><a href="#cb60-3" aria-hidden="true" tabindex="-1"></a>ecm_L</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>[1] 1</code></pre>
 </div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb64"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb64-1"><a href="#cb64-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Chosen ECM, estimated on all available quarters</span></span>
-<span id="cb64-2"><a href="#cb64-2" aria-hidden="true" tabindex="-1"></a>ecm_fit <span class="ot">&lt;-</span> <span class="fu">lm</span>(<span class="fu">ecm_formula</span>(ecm_L), <span class="at">data =</span> ecm_data)</span>
-<span id="cb64-3"><a href="#cb64-3" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">summary</span>(ecm_fit)<span class="sc">$</span>coefficients, <span class="dv">3</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb62"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb62-1"><a href="#cb62-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Chosen ECM, estimated on all available quarters</span></span>
+<span id="cb62-2"><a href="#cb62-2" aria-hidden="true" tabindex="-1"></a>ecm_fit <span class="ot">&lt;-</span> <span class="fu">lm</span>(<span class="fu">ecm_formula</span>(ecm_L), <span class="at">data =</span> ecm_data)</span>
+<span id="cb62-3"><a href="#cb62-3" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">summary</span>(ecm_fit)<span class="sc">$</span>coefficients, <span class="dv">3</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>            Estimate Std. Error t value Pr(&gt;|t|)
 (Intercept)    0.355      0.265   1.339    0.184
@@ -3099,24 +3118,24 @@ d_usd_l1      -0.042      0.088  -0.485    0.629</code></pre>
 <section id="diagnostic-tests" class="level1">
 <h1>7. Diagnostic tests</h1>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb66"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb66-1"><a href="#cb66-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Residuals of the chosen models: the 3 ARIMA blocks and the oil ECM</span></span>
-<span id="cb66-2"><a href="#cb66-2" aria-hidden="true" tabindex="-1"></a>model_resid <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="fu">map</span>(best_fits, residuals), <span class="fu">list</span>(<span class="at">oil =</span> <span class="fu">residuals</span>(ecm_fit)))</span>
-<span id="cb66-3"><a href="#cb66-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb66-4"><a href="#cb66-4" aria-hidden="true" tabindex="-1"></a><span class="co"># Jarque-Bera: H0 = normal residuals</span></span>
-<span id="cb66-5"><a href="#cb66-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Ljung-Box on squared residuals: H0 = constant variance (no ARCH)</span></span>
-<span id="cb66-6"><a href="#cb66-6" aria-hidden="true" tabindex="-1"></a><span class="fu">imap</span>(model_resid, \(e, b) {</span>
-<span id="cb66-7"><a href="#cb66-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">tibble</span>(<span class="at">block  =</span> blocks[[b]],</span>
-<span id="cb66-8"><a href="#cb66-8" aria-hidden="true" tabindex="-1"></a>         <span class="at">jb_p   =</span> <span class="fu">jarque.bera.test</span>(e)<span class="sc">$</span>p.value,</span>
-<span id="cb66-9"><a href="#cb66-9" aria-hidden="true" tabindex="-1"></a>         <span class="at">arch_p =</span> <span class="fu">Box.test</span>(e<span class="sc">^</span><span class="dv">2</span>, <span class="at">lag =</span> <span class="dv">4</span>, <span class="at">type =</span> <span class="st">&quot;Ljung-Box&quot;</span>)<span class="sc">$</span>p.value)</span>
-<span id="cb66-10"><a href="#cb66-10" aria-hidden="true" tabindex="-1"></a>}) <span class="sc">%&gt;%</span></span>
-<span id="cb66-11"><a href="#cb66-11" aria-hidden="true" tabindex="-1"></a>  <span class="fu">list_rbind</span>() <span class="sc">%&gt;%</span></span>
-<span id="cb66-12"><a href="#cb66-12" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="fu">across</span>(<span class="fu">where</span>(is.double), <span class="sc">~</span> <span class="fu">round</span>(.x, <span class="dv">3</span>))) <span class="sc">%&gt;%</span></span>
-<span id="cb66-13"><a href="#cb66-13" aria-hidden="true" tabindex="-1"></a>  <span class="fu">as.data.frame</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb64"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb64-1"><a href="#cb64-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Residuals of the chosen models: the 3 ARIMA blocks and the oil ECM</span></span>
+<span id="cb64-2"><a href="#cb64-2" aria-hidden="true" tabindex="-1"></a>model_resid <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="fu">map</span>(best_fits, residuals), <span class="fu">list</span>(<span class="at">oil =</span> <span class="fu">residuals</span>(ecm_fit)))</span>
+<span id="cb64-3"><a href="#cb64-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb64-4"><a href="#cb64-4" aria-hidden="true" tabindex="-1"></a><span class="co"># Jarque-Bera: H0 = normal residuals</span></span>
+<span id="cb64-5"><a href="#cb64-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Ljung-Box on squared residuals: H0 = constant variance (no ARCH)</span></span>
+<span id="cb64-6"><a href="#cb64-6" aria-hidden="true" tabindex="-1"></a><span class="fu">imap</span>(model_resid, \(e, b) {</span>
+<span id="cb64-7"><a href="#cb64-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">tibble</span>(<span class="at">block  =</span> blocks[[b]],</span>
+<span id="cb64-8"><a href="#cb64-8" aria-hidden="true" tabindex="-1"></a>         <span class="at">jb_p   =</span> <span class="fu">jarque.bera.test</span>(e)<span class="sc">$</span>p.value,</span>
+<span id="cb64-9"><a href="#cb64-9" aria-hidden="true" tabindex="-1"></a>         <span class="at">arch_p =</span> <span class="fu">Box.test</span>(e<span class="sc">^</span><span class="dv">2</span>, <span class="at">lag =</span> <span class="dv">4</span>, <span class="at">type =</span> <span class="st">&quot;Ljung-Box&quot;</span>)<span class="sc">$</span>p.value)</span>
+<span id="cb64-10"><a href="#cb64-10" aria-hidden="true" tabindex="-1"></a>}) <span class="sc">%&gt;%</span></span>
+<span id="cb64-11"><a href="#cb64-11" aria-hidden="true" tabindex="-1"></a>  <span class="fu">list_rbind</span>() <span class="sc">%&gt;%</span></span>
+<span id="cb64-12"><a href="#cb64-12" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="fu">across</span>(<span class="fu">where</span>(is.double), <span class="sc">~</span> <span class="fu">round</span>(.x, <span class="dv">3</span>))) <span class="sc">%&gt;%</span></span>
+<span id="cb64-13"><a href="#cb64-13" aria-hidden="true" tabindex="-1"></a>  <span class="fu">as.data.frame</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>                 block  jb_p arch_p
 1                Rents 0.004  0.104
-2   Imported excl. oil 0.001  0.376
-3 Domestic excl. rents 0.000  0.014
+2   Imported excl. oil 0.023  0.185
+3 Domestic excl. rents 0.000  0.000
 4         Oil products 0.350  0.360</code></pre>
 </div>
 </div>
@@ -3127,109 +3146,113 @@ d_usd_l1      -0.042      0.088  -0.485    0.629</code></pre>
 <h1>8. Forecast evaluation</h1>
 <p><em>Out-of-sample: at each origin, every step (seasonal adjustment, estimation, forecast) uses only the data available at that time.</em></p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb68"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb68-1"><a href="#cb68-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Pseudo out-of-sample, expanding window. At each origin t (2012Q4, 2013Q1, ...)</span></span>
-<span id="cb68-2"><a href="#cb68-2" aria-hidden="true" tabindex="-1"></a><span class="co"># we use only data up to t:</span></span>
-<span id="cb68-3"><a href="#cb68-3" aria-hidden="true" tabindex="-1"></a><span class="co">#   1. run X-13 on each block and forecast its seasonal component,</span></span>
-<span id="cb68-4"><a href="#cb68-4" aria-hidden="true" tabindex="-1"></a><span class="co">#   2. estimate the model on the adjusted series and forecast it,</span></span>
-<span id="cb68-5"><a href="#cb68-5" aria-hidden="true" tabindex="-1"></a><span class="co">#   3. add the seasonal component back,</span></span>
-<span id="cb68-6"><a href="#cb68-6" aria-hidden="true" tabindex="-1"></a><span class="co"># and compare the forecast log level with the actual (raw) one, 1 to 4</span></span>
-<span id="cb68-7"><a href="#cb68-7" aria-hidden="true" tabindex="-1"></a><span class="co"># quarters ahead. At h = 4 the error is the error on y-o-y inflation.</span></span>
-<span id="cb68-8"><a href="#cb68-8" aria-hidden="true" tabindex="-1"></a><span class="co"># Benchmark: AR(1) on raw q-o-q inflation, i.e. ARIMA(1,1,0) with drift on</span></span>
-<span id="cb68-9"><a href="#cb68-9" aria-hidden="true" tabindex="-1"></a><span class="co"># the raw log level.</span></span>
-<span id="cb68-10"><a href="#cb68-10" aria-hidden="true" tabindex="-1"></a>first_index <span class="ot">&lt;-</span> <span class="fu">which</span>(sample_2000<span class="sc">$</span>date <span class="sc">==</span> <span class="fu">as.Date</span>(<span class="st">&quot;2012-10-01&quot;</span>))   <span class="co"># position of 2012Q4</span></span>
-<span id="cb68-11"><a href="#cb68-11" aria-hidden="true" tabindex="-1"></a>n_obs   <span class="ot">&lt;-</span> <span class="fu">nrow</span>(sample_2000)</span>
-<span id="cb68-12"><a href="#cb68-12" aria-hidden="true" tabindex="-1"></a>origins <span class="ot">&lt;-</span> first_index<span class="sc">:</span>(n_obs <span class="sc">-</span> <span class="dv">1</span>)</span>
-<span id="cb68-13"><a href="#cb68-13" aria-hidden="true" tabindex="-1"></a>h_max   <span class="ot">&lt;-</span> <span class="dv">4</span></span>
-<span id="cb68-14"><a href="#cb68-14" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb68-15"><a href="#cb68-15" aria-hidden="true" tabindex="-1"></a><span class="co"># ECM forecast of the adjusted oil level from origin t, with Brent and USD</span></span>
-<span id="cb68-16"><a href="#cb68-16" aria-hidden="true" tabindex="-1"></a><span class="co"># held at their last value (random walk: d_brent = d_usd = 0 after t).</span></span>
-<span id="cb68-17"><a href="#cb68-17" aria-hidden="true" tabindex="-1"></a><span class="co"># The recursion below is written for the ECM chosen in section 6 (1 lag).</span></span>
-<span id="cb68-18"><a href="#cb68-18" aria-hidden="true" tabindex="-1"></a><span class="fu">stopifnot</span>(ecm_L <span class="sc">==</span> <span class="dv">1</span>)</span>
-<span id="cb68-19"><a href="#cb68-19" aria-hidden="true" tabindex="-1"></a>ecm_forecast <span class="ot">&lt;-</span> <span class="cf">function</span>(oil_t, h) {</span>
-<span id="cb68-20"><a href="#cb68-20" aria-hidden="true" tabindex="-1"></a>  lr    <span class="ot">&lt;-</span> <span class="fu">lm</span>(oil <span class="sc">~</span> brent <span class="sc">+</span> usd <span class="sc">+</span> trend, <span class="at">data =</span> oil_t)</span>
-<span id="cb68-21"><a href="#cb68-21" aria-hidden="true" tabindex="-1"></a>  d     <span class="ot">&lt;-</span> <span class="fu">make_ecm_data</span>(oil_t, lr, <span class="at">max_lag =</span> <span class="dv">1</span>)</span>
-<span id="cb68-22"><a href="#cb68-22" aria-hidden="true" tabindex="-1"></a>  ecm   <span class="ot">&lt;-</span> <span class="fu">lm</span>(<span class="fu">ecm_formula</span>(<span class="dv">1</span>), <span class="at">data =</span> d)</span>
-<span id="cb68-23"><a href="#cb68-23" aria-hidden="true" tabindex="-1"></a>  now   <span class="ot">&lt;-</span> <span class="fu">tail</span>(d, <span class="dv">1</span>)</span>
-<span id="cb68-24"><a href="#cb68-24" aria-hidden="true" tabindex="-1"></a>  level <span class="ot">&lt;-</span> now<span class="sc">$</span>oil</span>
-<span id="cb68-25"><a href="#cb68-25" aria-hidden="true" tabindex="-1"></a>  path  <span class="ot">&lt;-</span> <span class="fu">numeric</span>(h)</span>
-<span id="cb68-26"><a href="#cb68-26" aria-hidden="true" tabindex="-1"></a>  <span class="cf">for</span> (i <span class="cf">in</span> <span class="dv">1</span><span class="sc">:</span>h) {</span>
-<span id="cb68-27"><a href="#cb68-27" aria-hidden="true" tabindex="-1"></a>    new <span class="ot">&lt;-</span> <span class="fu">tibble</span>(<span class="at">ect_l1 =</span> level <span class="sc">-</span> <span class="fu">predict</span>(lr, now <span class="sc">%&gt;%</span> <span class="fu">mutate</span>(<span class="at">trend =</span> trend <span class="sc">+</span> i <span class="sc">-</span> <span class="dv">1</span>)),</span>
-<span id="cb68-28"><a href="#cb68-28" aria-hidden="true" tabindex="-1"></a>                  <span class="at">d_brent =</span> <span class="dv">0</span>, <span class="at">d_usd =</span> <span class="dv">0</span>, <span class="at">d_oil_l1 =</span> now<span class="sc">$</span>d_oil,</span>
-<span id="cb68-29"><a href="#cb68-29" aria-hidden="true" tabindex="-1"></a>                  <span class="at">d_brent_l1 =</span> <span class="cf">if</span> (i <span class="sc">==</span> <span class="dv">1</span>) now<span class="sc">$</span>d_brent <span class="cf">else</span> <span class="dv">0</span>,</span>
-<span id="cb68-30"><a href="#cb68-30" aria-hidden="true" tabindex="-1"></a>                  <span class="at">d_usd_l1   =</span> <span class="cf">if</span> (i <span class="sc">==</span> <span class="dv">1</span>) now<span class="sc">$</span>d_usd   <span class="cf">else</span> <span class="dv">0</span>)</span>
-<span id="cb68-31"><a href="#cb68-31" aria-hidden="true" tabindex="-1"></a>    now<span class="sc">$</span>d_oil <span class="ot">&lt;-</span> <span class="fu">predict</span>(ecm, new)</span>
-<span id="cb68-32"><a href="#cb68-32" aria-hidden="true" tabindex="-1"></a>    level     <span class="ot">&lt;-</span> level <span class="sc">+</span> now<span class="sc">$</span>d_oil</span>
-<span id="cb68-33"><a href="#cb68-33" aria-hidden="true" tabindex="-1"></a>    path[i]   <span class="ot">&lt;-</span> level</span>
-<span id="cb68-34"><a href="#cb68-34" aria-hidden="true" tabindex="-1"></a>  }</span>
-<span id="cb68-35"><a href="#cb68-35" aria-hidden="true" tabindex="-1"></a>  path</span>
-<span id="cb68-36"><a href="#cb68-36" aria-hidden="true" tabindex="-1"></a>}</span>
-<span id="cb68-37"><a href="#cb68-37" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb68-38"><a href="#cb68-38" aria-hidden="true" tabindex="-1"></a>oos_errors <span class="ot">&lt;-</span> <span class="fu">map</span>(origins, \(t) {</span>
-<span id="cb68-39"><a href="#cb68-39" aria-hidden="true" tabindex="-1"></a>  n_h  <span class="ot">&lt;-</span> <span class="fu">min</span>(h_max, n_obs <span class="sc">-</span> t)</span>
-<span id="cb68-40"><a href="#cb68-40" aria-hidden="true" tabindex="-1"></a>  hist <span class="ot">&lt;-</span> sample_2000 <span class="sc">%&gt;%</span> <span class="fu">slice</span>(<span class="dv">1</span><span class="sc">:</span>t)</span>
-<span id="cb68-41"><a href="#cb68-41" aria-hidden="true" tabindex="-1"></a>  <span class="fu">map</span>(<span class="fu">names</span>(blocks), \(b) {</span>
-<span id="cb68-42"><a href="#cb68-42" aria-hidden="true" tabindex="-1"></a>    raw <span class="ot">&lt;-</span> <span class="dv">100</span> <span class="sc">*</span> <span class="fu">log</span>(sample_2000[[<span class="fu">paste0</span>(<span class="st">&quot;cpi_&quot;</span>, b)]])</span>
-<span id="cb68-43"><a href="#cb68-43" aria-hidden="true" tabindex="-1"></a>    adj <span class="ot">&lt;-</span> <span class="fu">x13_adjust</span>(hist[[<span class="fu">paste0</span>(<span class="st">&quot;cpi_&quot;</span>, b)]], <span class="at">start_date =</span> <span class="fu">min</span>(hist<span class="sc">$</span>date), <span class="at">h =</span> h_max)</span>
-<span id="cb68-44"><a href="#cb68-44" aria-hidden="true" tabindex="-1"></a>    f_sa <span class="ot">&lt;-</span> <span class="cf">if</span> (b <span class="sc">==</span> <span class="st">&quot;oil&quot;</span>) {</span>
-<span id="cb68-45"><a href="#cb68-45" aria-hidden="true" tabindex="-1"></a>      <span class="fu">ecm_forecast</span>(<span class="fu">tibble</span>(<span class="at">oil =</span> adj<span class="sc">$</span>sa, <span class="at">brent =</span> hist<span class="sc">$</span>l_brent_usd,</span>
-<span id="cb68-46"><a href="#cb68-46" aria-hidden="true" tabindex="-1"></a>                          <span class="at">usd =</span> hist<span class="sc">$</span>l_chf_per_usd, <span class="at">trend =</span> <span class="dv">1</span><span class="sc">:</span>t), n_h)</span>
-<span id="cb68-47"><a href="#cb68-47" aria-hidden="true" tabindex="-1"></a>    } <span class="cf">else</span> {</span>
-<span id="cb68-48"><a href="#cb68-48" aria-hidden="true" tabindex="-1"></a>      <span class="co"># regressors built on the data up to t. In the forecast the cumulated</span></span>
-<span id="cb68-49"><a href="#cb68-49" aria-hidden="true" tabindex="-1"></a>      <span class="co"># dummy stays at its last value (D = 0) and the driver is held at its</span></span>
-<span id="cb68-50"><a href="#cb68-50" aria-hidden="true" tabindex="-1"></a>      <span class="co"># last value: its lagged levels x_{t+j-k} are observed when t+j-k &lt;= t</span></span>
-<span id="cb68-51"><a href="#cb68-51" aria-hidden="true" tabindex="-1"></a>      <span class="co"># and equal x_t afterwards.</span></span>
-<span id="cb68-52"><a href="#cb68-52" aria-hidden="true" tabindex="-1"></a>      xr <span class="ot">&lt;-</span> <span class="fu">model_xreg</span>(b, hist<span class="sc">$</span>date)</span>
-<span id="cb68-53"><a href="#cb68-53" aria-hidden="true" tabindex="-1"></a>      xr_new <span class="ot">&lt;-</span> <span class="cn">NULL</span></span>
-<span id="cb68-54"><a href="#cb68-54" aria-hidden="true" tabindex="-1"></a>      <span class="cf">if</span> (<span class="sc">!</span><span class="fu">is.null</span>(xr)) {</span>
-<span id="cb68-55"><a href="#cb68-55" aria-hidden="true" tabindex="-1"></a>        xr_new <span class="ot">&lt;-</span> <span class="fu">matrix</span>(<span class="fu">rep</span>(xr[t, ], <span class="at">each =</span> n_h), n_h, <span class="fu">ncol</span>(xr), <span class="at">dimnames =</span> <span class="fu">list</span>(<span class="cn">NULL</span>, <span class="fu">colnames</span>(xr)))</span>
-<span id="cb68-56"><a href="#cb68-56" aria-hidden="true" tabindex="-1"></a>        L <span class="ot">&lt;-</span> chosen_lags[[b]]</span>
-<span id="cb68-57"><a href="#cb68-57" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> (L <span class="sc">&gt;</span> <span class="dv">0</span>) {</span>
-<span id="cb68-58"><a href="#cb68-58" aria-hidden="true" tabindex="-1"></a>          v <span class="ot">&lt;-</span> block_driver[[b]]</span>
-<span id="cb68-59"><a href="#cb68-59" aria-hidden="true" tabindex="-1"></a>          x <span class="ot">&lt;-</span> quarterly[[v]][<span class="fu">match</span>(hist<span class="sc">$</span>date, quarterly<span class="sc">$</span>date)]</span>
-<span id="cb68-60"><a href="#cb68-60" aria-hidden="true" tabindex="-1"></a>          <span class="cf">for</span> (k <span class="cf">in</span> <span class="dv">1</span><span class="sc">:</span>L) <span class="cf">for</span> (j <span class="cf">in</span> <span class="dv">1</span><span class="sc">:</span>n_h) {</span>
-<span id="cb68-61"><a href="#cb68-61" aria-hidden="true" tabindex="-1"></a>            xr_new[j, <span class="fu">paste0</span>(v, <span class="st">&quot;_l&quot;</span>, k)] <span class="ot">&lt;-</span> <span class="cf">if</span> (t <span class="sc">+</span> j <span class="sc">-</span> k <span class="sc">&lt;=</span> t) x[t <span class="sc">+</span> j <span class="sc">-</span> k] <span class="cf">else</span> x[t]</span>
-<span id="cb68-62"><a href="#cb68-62" aria-hidden="true" tabindex="-1"></a>          }</span>
-<span id="cb68-63"><a href="#cb68-63" aria-hidden="true" tabindex="-1"></a>        }</span>
-<span id="cb68-64"><a href="#cb68-64" aria-hidden="true" tabindex="-1"></a>      }</span>
-<span id="cb68-65"><a href="#cb68-65" aria-hidden="true" tabindex="-1"></a>      fit <span class="ot">&lt;-</span> <span class="fu">Arima</span>(<span class="fu">to_ts</span>(adj<span class="sc">$</span>sa), <span class="at">order =</span> arima_orders[[b]], <span class="at">include.drift =</span> <span class="cn">TRUE</span>, <span class="at">xreg =</span> xr)</span>
-<span id="cb68-66"><a href="#cb68-66" aria-hidden="true" tabindex="-1"></a>      <span class="fu">as.numeric</span>(<span class="fu">forecast</span>(fit, <span class="at">h =</span> n_h, <span class="at">xreg =</span> xr_new)<span class="sc">$</span>mean)</span>
-<span id="cb68-67"><a href="#cb68-67" aria-hidden="true" tabindex="-1"></a>    }</span>
-<span id="cb68-68"><a href="#cb68-68" aria-hidden="true" tabindex="-1"></a>    f_ar1 <span class="ot">&lt;-</span> <span class="fu">forecast</span>(<span class="fu">Arima</span>(<span class="fu">to_ts</span>(raw[<span class="dv">1</span><span class="sc">:</span>t]), <span class="at">order =</span> <span class="fu">c</span>(<span class="dv">1</span>, <span class="dv">1</span>, <span class="dv">0</span>), <span class="at">include.drift =</span> <span class="cn">TRUE</span>),</span>
-<span id="cb68-69"><a href="#cb68-69" aria-hidden="true" tabindex="-1"></a>                      <span class="at">h =</span> n_h)<span class="sc">$</span>mean</span>
-<span id="cb68-70"><a href="#cb68-70" aria-hidden="true" tabindex="-1"></a>    <span class="fu">tibble</span>(<span class="at">block =</span> blocks[[b]], <span class="at">origin =</span> sample_2000<span class="sc">$</span>date[t], <span class="at">h =</span> <span class="dv">1</span><span class="sc">:</span>n_h,</span>
-<span id="cb68-71"><a href="#cb68-71" aria-hidden="true" tabindex="-1"></a>           <span class="at">e_model =</span> raw[t <span class="sc">+</span> <span class="dv">1</span><span class="sc">:</span>n_h] <span class="sc">-</span> (f_sa <span class="sc">+</span> adj<span class="sc">$</span>sf_fc[<span class="dv">1</span><span class="sc">:</span>n_h]),</span>
-<span id="cb68-72"><a href="#cb68-72" aria-hidden="true" tabindex="-1"></a>           <span class="at">e_ar1   =</span> raw[t <span class="sc">+</span> <span class="dv">1</span><span class="sc">:</span>n_h] <span class="sc">-</span> <span class="fu">as.numeric</span>(f_ar1))</span>
-<span id="cb68-73"><a href="#cb68-73" aria-hidden="true" tabindex="-1"></a>  }) <span class="sc">%&gt;%</span> <span class="fu">list_rbind</span>()</span>
-<span id="cb68-74"><a href="#cb68-74" aria-hidden="true" tabindex="-1"></a>}) <span class="sc">%&gt;%</span> <span class="fu">list_rbind</span>()</span>
-<span id="cb68-75"><a href="#cb68-75" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb68-76"><a href="#cb68-76" aria-hidden="true" tabindex="-1"></a><span class="co"># Accuracy at h = 1 and h = 4: RMSE, ratio to AR(1), Diebold-Mariano test.</span></span>
-<span id="cb68-77"><a href="#cb68-77" aria-hidden="true" tabindex="-1"></a><span class="co"># ratio &lt; 1: our model beats the AR(1). DM test: H0 = equally accurate.</span></span>
-<span id="cb68-78"><a href="#cb68-78" aria-hidden="true" tabindex="-1"></a>oos_errors <span class="sc">%&gt;%</span></span>
-<span id="cb68-79"><a href="#cb68-79" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(h <span class="sc">%in%</span> <span class="fu">c</span>(<span class="dv">1</span>, <span class="dv">4</span>)) <span class="sc">%&gt;%</span></span>
-<span id="cb68-80"><a href="#cb68-80" aria-hidden="true" tabindex="-1"></a>  <span class="fu">group_by</span>(<span class="at">block =</span> <span class="fu">factor</span>(block, <span class="at">levels =</span> blocks), h) <span class="sc">%&gt;%</span></span>
-<span id="cb68-81"><a href="#cb68-81" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(<span class="at">n          =</span> <span class="fu">n</span>(),</span>
-<span id="cb68-82"><a href="#cb68-82" aria-hidden="true" tabindex="-1"></a>            <span class="at">rmse_model =</span> <span class="fu">sqrt</span>(<span class="fu">mean</span>(e_model<span class="sc">^</span><span class="dv">2</span>)),</span>
-<span id="cb68-83"><a href="#cb68-83" aria-hidden="true" tabindex="-1"></a>            <span class="at">rmse_ar1   =</span> <span class="fu">sqrt</span>(<span class="fu">mean</span>(e_ar1<span class="sc">^</span><span class="dv">2</span>)),</span>
-<span id="cb68-84"><a href="#cb68-84" aria-hidden="true" tabindex="-1"></a>            <span class="at">ratio      =</span> rmse_model <span class="sc">/</span> rmse_ar1,</span>
-<span id="cb68-85"><a href="#cb68-85" aria-hidden="true" tabindex="-1"></a>            <span class="at">dm_p       =</span> <span class="fu">dm.test</span>(e_model, e_ar1, <span class="at">h =</span> <span class="fu">first</span>(h), <span class="at">power =</span> <span class="dv">2</span>)<span class="sc">$</span>p.value,</span>
-<span id="cb68-86"><a href="#cb68-86" aria-hidden="true" tabindex="-1"></a>            <span class="at">.groups =</span> <span class="st">&quot;drop&quot;</span>) <span class="sc">%&gt;%</span></span>
-<span id="cb68-87"><a href="#cb68-87" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="fu">across</span>(<span class="fu">where</span>(is.double), <span class="sc">~</span> <span class="fu">round</span>(.x, <span class="dv">3</span>))) <span class="sc">%&gt;%</span></span>
-<span id="cb68-88"><a href="#cb68-88" aria-hidden="true" tabindex="-1"></a>  <span class="fu">as.data.frame</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb66"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb66-1"><a href="#cb66-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Pseudo out-of-sample, expanding window. At each origin t (2012Q4, 2013Q1, ...)</span></span>
+<span id="cb66-2"><a href="#cb66-2" aria-hidden="true" tabindex="-1"></a><span class="co"># we use only data up to t:</span></span>
+<span id="cb66-3"><a href="#cb66-3" aria-hidden="true" tabindex="-1"></a><span class="co">#   1. run X-13 on each block and forecast its seasonal component,</span></span>
+<span id="cb66-4"><a href="#cb66-4" aria-hidden="true" tabindex="-1"></a><span class="co">#   2. estimate the model on the adjusted series and forecast it,</span></span>
+<span id="cb66-5"><a href="#cb66-5" aria-hidden="true" tabindex="-1"></a><span class="co">#   3. add the seasonal component back,</span></span>
+<span id="cb66-6"><a href="#cb66-6" aria-hidden="true" tabindex="-1"></a><span class="co"># and compare the forecast log level with the actual (raw) one, 1 to 4</span></span>
+<span id="cb66-7"><a href="#cb66-7" aria-hidden="true" tabindex="-1"></a><span class="co"># quarters ahead. At h = 4 the error is the error on y-o-y inflation.</span></span>
+<span id="cb66-8"><a href="#cb66-8" aria-hidden="true" tabindex="-1"></a><span class="co"># Benchmark: AR(1) on raw q-o-q inflation, i.e. ARIMA(1,1,0) with drift on</span></span>
+<span id="cb66-9"><a href="#cb66-9" aria-hidden="true" tabindex="-1"></a><span class="co"># the raw log level.</span></span>
+<span id="cb66-10"><a href="#cb66-10" aria-hidden="true" tabindex="-1"></a>first_index <span class="ot">&lt;-</span> <span class="fu">which</span>(sample_2000<span class="sc">$</span>date <span class="sc">==</span> <span class="fu">as.Date</span>(<span class="st">&quot;2012-10-01&quot;</span>))   <span class="co"># position of 2012Q4</span></span>
+<span id="cb66-11"><a href="#cb66-11" aria-hidden="true" tabindex="-1"></a>n_obs   <span class="ot">&lt;-</span> <span class="fu">nrow</span>(sample_2000)</span>
+<span id="cb66-12"><a href="#cb66-12" aria-hidden="true" tabindex="-1"></a>origins <span class="ot">&lt;-</span> first_index<span class="sc">:</span>(n_obs <span class="sc">-</span> <span class="dv">1</span>)</span>
+<span id="cb66-13"><a href="#cb66-13" aria-hidden="true" tabindex="-1"></a>h_max   <span class="ot">&lt;-</span> <span class="dv">4</span></span>
+<span id="cb66-14"><a href="#cb66-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb66-15"><a href="#cb66-15" aria-hidden="true" tabindex="-1"></a><span class="co"># ECM forecast of the adjusted oil level from origin t, with Brent and USD</span></span>
+<span id="cb66-16"><a href="#cb66-16" aria-hidden="true" tabindex="-1"></a><span class="co"># held at their last value (random walk: d_brent = d_usd = 0 after t).</span></span>
+<span id="cb66-17"><a href="#cb66-17" aria-hidden="true" tabindex="-1"></a><span class="co"># The recursion below is written for the ECM chosen in section 6 (1 lag).</span></span>
+<span id="cb66-18"><a href="#cb66-18" aria-hidden="true" tabindex="-1"></a><span class="fu">stopifnot</span>(ecm_L <span class="sc">==</span> <span class="dv">1</span>)</span>
+<span id="cb66-19"><a href="#cb66-19" aria-hidden="true" tabindex="-1"></a>ecm_forecast <span class="ot">&lt;-</span> <span class="cf">function</span>(oil_t, h) {</span>
+<span id="cb66-20"><a href="#cb66-20" aria-hidden="true" tabindex="-1"></a>  lr    <span class="ot">&lt;-</span> <span class="fu">lm</span>(oil <span class="sc">~</span> brent <span class="sc">+</span> usd <span class="sc">+</span> trend, <span class="at">data =</span> oil_t)</span>
+<span id="cb66-21"><a href="#cb66-21" aria-hidden="true" tabindex="-1"></a>  d     <span class="ot">&lt;-</span> <span class="fu">make_ecm_data</span>(oil_t, lr, <span class="at">max_lag =</span> <span class="dv">1</span>)</span>
+<span id="cb66-22"><a href="#cb66-22" aria-hidden="true" tabindex="-1"></a>  ecm   <span class="ot">&lt;-</span> <span class="fu">lm</span>(<span class="fu">ecm_formula</span>(<span class="dv">1</span>), <span class="at">data =</span> d)</span>
+<span id="cb66-23"><a href="#cb66-23" aria-hidden="true" tabindex="-1"></a>  now   <span class="ot">&lt;-</span> <span class="fu">tail</span>(d, <span class="dv">1</span>)</span>
+<span id="cb66-24"><a href="#cb66-24" aria-hidden="true" tabindex="-1"></a>  level <span class="ot">&lt;-</span> now<span class="sc">$</span>oil</span>
+<span id="cb66-25"><a href="#cb66-25" aria-hidden="true" tabindex="-1"></a>  path  <span class="ot">&lt;-</span> <span class="fu">numeric</span>(h)</span>
+<span id="cb66-26"><a href="#cb66-26" aria-hidden="true" tabindex="-1"></a>  <span class="cf">for</span> (i <span class="cf">in</span> <span class="dv">1</span><span class="sc">:</span>h) {</span>
+<span id="cb66-27"><a href="#cb66-27" aria-hidden="true" tabindex="-1"></a>    new <span class="ot">&lt;-</span> <span class="fu">tibble</span>(<span class="at">ect_l1 =</span> level <span class="sc">-</span> <span class="fu">predict</span>(lr, now <span class="sc">%&gt;%</span> <span class="fu">mutate</span>(<span class="at">trend =</span> trend <span class="sc">+</span> i <span class="sc">-</span> <span class="dv">1</span>)),</span>
+<span id="cb66-28"><a href="#cb66-28" aria-hidden="true" tabindex="-1"></a>                  <span class="at">d_brent =</span> <span class="dv">0</span>, <span class="at">d_usd =</span> <span class="dv">0</span>, <span class="at">d_oil_l1 =</span> now<span class="sc">$</span>d_oil,</span>
+<span id="cb66-29"><a href="#cb66-29" aria-hidden="true" tabindex="-1"></a>                  <span class="at">d_brent_l1 =</span> <span class="cf">if</span> (i <span class="sc">==</span> <span class="dv">1</span>) now<span class="sc">$</span>d_brent <span class="cf">else</span> <span class="dv">0</span>,</span>
+<span id="cb66-30"><a href="#cb66-30" aria-hidden="true" tabindex="-1"></a>                  <span class="at">d_usd_l1   =</span> <span class="cf">if</span> (i <span class="sc">==</span> <span class="dv">1</span>) now<span class="sc">$</span>d_usd   <span class="cf">else</span> <span class="dv">0</span>)</span>
+<span id="cb66-31"><a href="#cb66-31" aria-hidden="true" tabindex="-1"></a>    now<span class="sc">$</span>d_oil <span class="ot">&lt;-</span> <span class="fu">predict</span>(ecm, new)</span>
+<span id="cb66-32"><a href="#cb66-32" aria-hidden="true" tabindex="-1"></a>    level     <span class="ot">&lt;-</span> level <span class="sc">+</span> now<span class="sc">$</span>d_oil</span>
+<span id="cb66-33"><a href="#cb66-33" aria-hidden="true" tabindex="-1"></a>    path[i]   <span class="ot">&lt;-</span> level</span>
+<span id="cb66-34"><a href="#cb66-34" aria-hidden="true" tabindex="-1"></a>  }</span>
+<span id="cb66-35"><a href="#cb66-35" aria-hidden="true" tabindex="-1"></a>  path</span>
+<span id="cb66-36"><a href="#cb66-36" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb66-37"><a href="#cb66-37" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb66-38"><a href="#cb66-38" aria-hidden="true" tabindex="-1"></a>oos_errors <span class="ot">&lt;-</span> <span class="fu">map</span>(origins, \(t) {</span>
+<span id="cb66-39"><a href="#cb66-39" aria-hidden="true" tabindex="-1"></a>  n_h  <span class="ot">&lt;-</span> <span class="fu">min</span>(h_max, n_obs <span class="sc">-</span> t)</span>
+<span id="cb66-40"><a href="#cb66-40" aria-hidden="true" tabindex="-1"></a>  hist <span class="ot">&lt;-</span> sample_2000 <span class="sc">%&gt;%</span> <span class="fu">slice</span>(<span class="dv">1</span><span class="sc">:</span>t)</span>
+<span id="cb66-41"><a href="#cb66-41" aria-hidden="true" tabindex="-1"></a>  <span class="fu">map</span>(<span class="fu">names</span>(blocks), \(b) {</span>
+<span id="cb66-42"><a href="#cb66-42" aria-hidden="true" tabindex="-1"></a>    raw <span class="ot">&lt;-</span> <span class="dv">100</span> <span class="sc">*</span> <span class="fu">log</span>(sample_2000[[<span class="fu">paste0</span>(<span class="st">&quot;cpi_&quot;</span>, b)]])</span>
+<span id="cb66-43"><a href="#cb66-43" aria-hidden="true" tabindex="-1"></a>    adj <span class="ot">&lt;-</span> <span class="fu">x13_adjust</span>(hist[[<span class="fu">paste0</span>(<span class="st">&quot;cpi_&quot;</span>, b)]], <span class="at">start_date =</span> <span class="fu">min</span>(hist<span class="sc">$</span>date), <span class="at">h =</span> h_max)</span>
+<span id="cb66-44"><a href="#cb66-44" aria-hidden="true" tabindex="-1"></a>    f_sa <span class="ot">&lt;-</span> <span class="cf">if</span> (b <span class="sc">==</span> <span class="st">&quot;oil&quot;</span>) {</span>
+<span id="cb66-45"><a href="#cb66-45" aria-hidden="true" tabindex="-1"></a>      <span class="fu">ecm_forecast</span>(<span class="fu">tibble</span>(<span class="at">oil =</span> adj<span class="sc">$</span>sa, <span class="at">brent =</span> hist<span class="sc">$</span>l_brent_usd,</span>
+<span id="cb66-46"><a href="#cb66-46" aria-hidden="true" tabindex="-1"></a>                          <span class="at">usd =</span> hist<span class="sc">$</span>l_chf_per_usd, <span class="at">trend =</span> <span class="dv">1</span><span class="sc">:</span>t), n_h)</span>
+<span id="cb66-47"><a href="#cb66-47" aria-hidden="true" tabindex="-1"></a>    } <span class="cf">else</span> {</span>
+<span id="cb66-48"><a href="#cb66-48" aria-hidden="true" tabindex="-1"></a>      <span class="co"># regressors built on the data up to t. In the forecast the cumulated</span></span>
+<span id="cb66-49"><a href="#cb66-49" aria-hidden="true" tabindex="-1"></a>      <span class="co"># dummy stays at its last value (D = 0). The driver&#39;s lagged levels</span></span>
+<span id="cb66-50"><a href="#cb66-50" aria-hidden="true" tabindex="-1"></a>      <span class="co"># x_{t+j-k} are observed when t+j-k &lt;= t; afterwards the mortgage rate</span></span>
+<span id="cb66-51"><a href="#cb66-51" aria-hidden="true" tabindex="-1"></a>      <span class="co"># is held at its last value, and the euro-area prices grow at their</span></span>
+<span id="cb66-52"><a href="#cb66-52" aria-hidden="true" tabindex="-1"></a>      <span class="co"># average quarterly change up to t (driver_path in main_jumeau.R).</span></span>
+<span id="cb66-53"><a href="#cb66-53" aria-hidden="true" tabindex="-1"></a>      xr <span class="ot">&lt;-</span> <span class="fu">model_xreg</span>(b, hist<span class="sc">$</span>date)</span>
+<span id="cb66-54"><a href="#cb66-54" aria-hidden="true" tabindex="-1"></a>      xr_new <span class="ot">&lt;-</span> <span class="cn">NULL</span></span>
+<span id="cb66-55"><a href="#cb66-55" aria-hidden="true" tabindex="-1"></a>      <span class="cf">if</span> (<span class="sc">!</span><span class="fu">is.null</span>(xr)) {</span>
+<span id="cb66-56"><a href="#cb66-56" aria-hidden="true" tabindex="-1"></a>        xr_new <span class="ot">&lt;-</span> <span class="fu">matrix</span>(<span class="fu">rep</span>(xr[t, ], <span class="at">each =</span> n_h), n_h, <span class="fu">ncol</span>(xr), <span class="at">dimnames =</span> <span class="fu">list</span>(<span class="cn">NULL</span>, <span class="fu">colnames</span>(xr)))</span>
+<span id="cb66-57"><a href="#cb66-57" aria-hidden="true" tabindex="-1"></a>        form <span class="ot">&lt;-</span> chosen_forms[[b]]</span>
+<span id="cb66-58"><a href="#cb66-58" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> (form <span class="sc">!=</span> <span class="st">&quot;none&quot;</span>) {</span>
+<span id="cb66-59"><a href="#cb66-59" aria-hidden="true" tabindex="-1"></a>          k_max <span class="ot">&lt;-</span> <span class="fu">as.integer</span>(<span class="fu">sub</span>(<span class="st">&quot;^(lag|sum)&quot;</span>, <span class="st">&quot;&quot;</span>, form))</span>
+<span id="cb66-60"><a href="#cb66-60" aria-hidden="true" tabindex="-1"></a>          x <span class="ot">&lt;-</span> quarterly[[block_driver[[b]]]][<span class="fu">match</span>(hist<span class="sc">$</span>date, quarterly<span class="sc">$</span>date)]</span>
+<span id="cb66-61"><a href="#cb66-61" aria-hidden="true" tabindex="-1"></a>          g <span class="ot">&lt;-</span> <span class="cf">if</span> (b <span class="sc">==</span> <span class="st">&quot;rent&quot;</span>) <span class="dv">0</span> <span class="cf">else</span> <span class="fu">mean</span>(<span class="fu">diff</span>(x), <span class="at">na.rm =</span> <span class="cn">TRUE</span>)</span>
+<span id="cb66-62"><a href="#cb66-62" aria-hidden="true" tabindex="-1"></a>          lev <span class="ot">&lt;-</span> <span class="fu">sapply</span>(<span class="dv">1</span><span class="sc">:</span>k_max, \(k) <span class="fu">sapply</span>(<span class="dv">1</span><span class="sc">:</span>n_h, \(j) <span class="cf">if</span> (j <span class="sc">-</span> k <span class="sc">&lt;=</span> <span class="dv">0</span>) x[t <span class="sc">+</span> j <span class="sc">-</span> k] <span class="cf">else</span> x[t] <span class="sc">+</span> g <span class="sc">*</span> (j <span class="sc">-</span> k)))</span>
+<span id="cb66-63"><a href="#cb66-63" aria-hidden="true" tabindex="-1"></a>          lev <span class="ot">&lt;-</span> <span class="fu">matrix</span>(lev, n_h, k_max)</span>
+<span id="cb66-64"><a href="#cb66-64" aria-hidden="true" tabindex="-1"></a>          <span class="cf">if</span> (<span class="fu">startsWith</span>(form, <span class="st">&quot;sum&quot;</span>)) xr_new[, <span class="st">&quot;driver_sum&quot;</span>] <span class="ot">&lt;-</span> <span class="fu">rowSums</span>(lev)</span>
+<span id="cb66-65"><a href="#cb66-65" aria-hidden="true" tabindex="-1"></a>          <span class="cf">else</span> xr_new[, <span class="fu">paste0</span>(block_driver[[b]], <span class="st">&quot;_l&quot;</span>, <span class="dv">1</span><span class="sc">:</span>k_max)] <span class="ot">&lt;-</span> lev</span>
+<span id="cb66-66"><a href="#cb66-66" aria-hidden="true" tabindex="-1"></a>        }</span>
+<span id="cb66-67"><a href="#cb66-67" aria-hidden="true" tabindex="-1"></a>      }</span>
+<span id="cb66-68"><a href="#cb66-68" aria-hidden="true" tabindex="-1"></a>      fit <span class="ot">&lt;-</span> <span class="fu">Arima</span>(<span class="fu">to_ts</span>(adj<span class="sc">$</span>sa), <span class="at">order =</span> arima_orders[[b]], <span class="at">include.drift =</span> <span class="cn">TRUE</span>, <span class="at">xreg =</span> xr)</span>
+<span id="cb66-69"><a href="#cb66-69" aria-hidden="true" tabindex="-1"></a>      <span class="fu">as.numeric</span>(<span class="fu">forecast</span>(fit, <span class="at">h =</span> n_h, <span class="at">xreg =</span> xr_new)<span class="sc">$</span>mean)</span>
+<span id="cb66-70"><a href="#cb66-70" aria-hidden="true" tabindex="-1"></a>    }</span>
+<span id="cb66-71"><a href="#cb66-71" aria-hidden="true" tabindex="-1"></a>    f_ar1 <span class="ot">&lt;-</span> <span class="fu">forecast</span>(<span class="fu">Arima</span>(<span class="fu">to_ts</span>(raw[<span class="dv">1</span><span class="sc">:</span>t]), <span class="at">order =</span> <span class="fu">c</span>(<span class="dv">1</span>, <span class="dv">1</span>, <span class="dv">0</span>), <span class="at">include.drift =</span> <span class="cn">TRUE</span>),</span>
+<span id="cb66-72"><a href="#cb66-72" aria-hidden="true" tabindex="-1"></a>                      <span class="at">h =</span> n_h)<span class="sc">$</span>mean</span>
+<span id="cb66-73"><a href="#cb66-73" aria-hidden="true" tabindex="-1"></a>    <span class="fu">tibble</span>(<span class="at">block =</span> blocks[[b]], <span class="at">origin =</span> sample_2000<span class="sc">$</span>date[t], <span class="at">h =</span> <span class="dv">1</span><span class="sc">:</span>n_h,</span>
+<span id="cb66-74"><a href="#cb66-74" aria-hidden="true" tabindex="-1"></a>           <span class="at">e_model =</span> raw[t <span class="sc">+</span> <span class="dv">1</span><span class="sc">:</span>n_h] <span class="sc">-</span> (f_sa <span class="sc">+</span> adj<span class="sc">$</span>sf_fc[<span class="dv">1</span><span class="sc">:</span>n_h]),</span>
+<span id="cb66-75"><a href="#cb66-75" aria-hidden="true" tabindex="-1"></a>           <span class="at">e_ar1   =</span> raw[t <span class="sc">+</span> <span class="dv">1</span><span class="sc">:</span>n_h] <span class="sc">-</span> <span class="fu">as.numeric</span>(f_ar1))</span>
+<span id="cb66-76"><a href="#cb66-76" aria-hidden="true" tabindex="-1"></a>  }) <span class="sc">%&gt;%</span> <span class="fu">list_rbind</span>()</span>
+<span id="cb66-77"><a href="#cb66-77" aria-hidden="true" tabindex="-1"></a>}) <span class="sc">%&gt;%</span> <span class="fu">list_rbind</span>()</span>
+<span id="cb66-78"><a href="#cb66-78" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb66-79"><a href="#cb66-79" aria-hidden="true" tabindex="-1"></a><span class="co"># Accuracy at h = 1 and h = 4: RMSE, ratio to AR(1), Diebold-Mariano test.</span></span>
+<span id="cb66-80"><a href="#cb66-80" aria-hidden="true" tabindex="-1"></a><span class="co"># ratio &lt; 1: our model beats the AR(1). DM test: H0 = equally accurate.</span></span>
+<span id="cb66-81"><a href="#cb66-81" aria-hidden="true" tabindex="-1"></a>oos_errors <span class="sc">%&gt;%</span></span>
+<span id="cb66-82"><a href="#cb66-82" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(h <span class="sc">%in%</span> <span class="fu">c</span>(<span class="dv">1</span>, <span class="dv">4</span>)) <span class="sc">%&gt;%</span></span>
+<span id="cb66-83"><a href="#cb66-83" aria-hidden="true" tabindex="-1"></a>  <span class="fu">group_by</span>(<span class="at">block =</span> <span class="fu">factor</span>(block, <span class="at">levels =</span> blocks), h) <span class="sc">%&gt;%</span></span>
+<span id="cb66-84"><a href="#cb66-84" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(<span class="at">n          =</span> <span class="fu">n</span>(),</span>
+<span id="cb66-85"><a href="#cb66-85" aria-hidden="true" tabindex="-1"></a>            <span class="at">rmse_model =</span> <span class="fu">sqrt</span>(<span class="fu">mean</span>(e_model<span class="sc">^</span><span class="dv">2</span>)),</span>
+<span id="cb66-86"><a href="#cb66-86" aria-hidden="true" tabindex="-1"></a>            <span class="at">rmse_ar1   =</span> <span class="fu">sqrt</span>(<span class="fu">mean</span>(e_ar1<span class="sc">^</span><span class="dv">2</span>)),</span>
+<span id="cb66-87"><a href="#cb66-87" aria-hidden="true" tabindex="-1"></a>            <span class="at">ratio      =</span> rmse_model <span class="sc">/</span> rmse_ar1,</span>
+<span id="cb66-88"><a href="#cb66-88" aria-hidden="true" tabindex="-1"></a>            <span class="at">dm_p       =</span> <span class="fu">dm.test</span>(e_model, e_ar1, <span class="at">h =</span> <span class="fu">first</span>(h), <span class="at">power =</span> <span class="dv">2</span>)<span class="sc">$</span>p.value,</span>
+<span id="cb66-89"><a href="#cb66-89" aria-hidden="true" tabindex="-1"></a>            <span class="at">.groups =</span> <span class="st">&quot;drop&quot;</span>) <span class="sc">%&gt;%</span></span>
+<span id="cb66-90"><a href="#cb66-90" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="fu">across</span>(<span class="fu">where</span>(is.double), <span class="sc">~</span> <span class="fu">round</span>(.x, <span class="dv">3</span>))) <span class="sc">%&gt;%</span></span>
+<span id="cb66-91"><a href="#cb66-91" aria-hidden="true" tabindex="-1"></a>  <span class="fu">as.data.frame</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>                 block h  n rmse_model rmse_ar1 ratio  dm_p
 1         Oil products 1 55      5.272    5.771 0.914 0.235
 2         Oil products 4 52     13.384   14.597 0.917 0.128
 3                Rents 1 55      0.151    0.159 0.948 0.671
 4                Rents 4 52      0.713    0.729 0.978 0.685
-5   Imported excl. oil 1 55      0.757    1.226 0.617 0.001
-6   Imported excl. oil 4 52      1.832    2.063 0.888 0.454
-7 Domestic excl. rents 1 55      0.298    0.424 0.704 0.021
-8 Domestic excl. rents 4 52      0.758    0.855 0.887 0.380</code></pre>
+5   Imported excl. oil 1 55      0.689    1.226 0.562 0.000
+6   Imported excl. oil 4 52      1.790    2.063 0.868 0.347
+7 Domestic excl. rents 1 55      0.281    0.424 0.663 0.017
+8 Domestic excl. rents 4 52      0.572    0.855 0.669 0.192</code></pre>
 </div>
 </div>
 <p>We evaluate the models by pseudo out-of-sample forecasting from 2012Q4 (55 forecasts one quarter ahead, 52 four quarters ahead). At each origin the seasonal adjustment, the estimation and the forecast use only the data available at that time, and the X-13 seasonal forecast is added back before comparing with the raw series.</p>
 <ul>
-<li><strong>Imported and domestic goods</strong> outperform the AR(1) one quarter ahead: errors are 38 % and 28 % smaller, and the difference is significant (DM p = 0.001 and 0.020). The gain comes from the seasonal adjustment, which the AR(1) does not have. Four quarters ahead our models remain better (ratios 0.89 and 0.93), but not significantly, as the seasonal pattern largely cancels over a full year.</li>
+<li><strong>Imported goods</strong> with euro-area goods prices in CHF outperform the AR(1): errors are 44 % smaller one quarter ahead (DM p &lt; 0.001) and 13 % smaller four quarters ahead (not significant).</li>
+<li><strong>Domestic goods</strong> with euro-area inflation outperform the AR(1) at both horizons: errors are 34 % smaller one quarter ahead (DM p = 0.02) and 33 % smaller four quarters ahead (p = 0.19).</li>
 <li><strong>Oil products (ECM)</strong> are forecast better than with the AR(1) at both horizons (ratio 0.91 and 0.92), but not significantly. Oil prices are difficult to forecast, and we assume constant Brent and USD after each origin.</li>
 <li><strong>Rents</strong> with the mortgage rate are slightly more accurate than the AR(1) (MSFE ratios 0.95 one quarter ahead and 0.98 four quarters ahead), whereas without the rate they were slightly less accurate (1.06 and 1.01). The difference is not significant.</li>
 </ul>

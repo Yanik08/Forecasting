@@ -122,6 +122,22 @@ x13_adjust <- function(index, start_date, h) {
 # x_l1, ..., x_lL of `data`), which stats::arima differences together with y.
 # Lagged values only: the first quarters of the forecast use observed
 # changes, and the driver is held at its last value afterwards (random walk).
+#
+# Alternative form (spec$driver_sum = K, instead of driver_lags): one
+# regressor, the sum of the lagged levels x_{t-1} + ... + x_{t-K}, whose
+# change is the K-quarter change of the driver lagged once:
+#   diff(y)_t = mu + ... + b (x_{t-1} - x_{t-1-K}) + ARMA.
+# With K = 4 this is the driver's year-on-year change of the previous
+# quarter, with a single coefficient. In the forecast the driver is held at
+# its last value, so its past change keeps passing through for K quarters.
+#
+# Future path of the driver (spec$driver_path, optional):
+#   "level" (default): held at its last observed value (random walk), as for
+#                      Brent and the exchange rate;
+#   "mean":            grows at its average quarterly change over the
+#                      estimation sample. Used for price indices (euro-area
+#                      prices), whose level trends up: holding the level would
+#                      mean zero foreign inflation over the whole horizon.
 # `data` is the data frame the series comes from (needed for the driver).
 #
 # Estimation by maximum likelihood (stats::arima, CSS for starting values);
@@ -140,9 +156,11 @@ fit_arima <- function(y, spec, dates = NULL, data = NULL) {
   }
   driver_levels <- NULL
   if (!is.null(spec$driver)) {
-    lag_cols <- paste0(spec$driver, "_l", seq_len(spec$driver_lags))
+    K <- if (is.null(spec$driver_sum)) spec$driver_lags else spec$driver_sum
+    lag_cols <- paste0(spec$driver, "_l", seq_len(K))
     driver_levels <- as.matrix(data[, lag_cols])
-    colnames(driver_levels) <- paste0("driver_l", seq_len(spec$driver_lags))
+    if (!is.null(spec$driver_sum)) driver_levels <- cbind(rowSums(driver_levels))
+    colnames(driver_levels) <- paste0("driver_l", seq_len(ncol(driver_levels)))
     xreg <- cbind(xreg, driver_levels)
   }
   args <- list(x = y, order = spec$order,
@@ -156,19 +174,26 @@ fit_arima <- function(y, spec, dates = NULL, data = NULL) {
     fit$driver_x <- c(data[[paste0(spec$driver, "_l1")]][-1],
                       data[[spec$driver]][nrow(data)])
     fit$driver_levels <- driver_levels
+    fit$driver_K <- K                              # number of lagged levels used
+    fit$driver_path <- if (is.null(spec$driver_path)) "level" else spec$driver_path
+    fit$driver_sum <- !is.null(spec$driver_sum)    # TRUE: lags summed into one regressor
   }
   fit
 }
 
 # Lagged levels of the driver for the h quarters after the sample: x_{T+j-k}
-# is observed when T+j-k <= T, and held at its last value x_T afterwards.
+# is observed when T+j-k <= T. Afterwards it is held at its last value x_T
+# ("level") or grows from x_T at its average quarterly change ("mean").
+# With driver_sum, the K lagged levels are summed into the single regressor.
 driver_future <- function(fit, h) {
-  x <- fit$driver_x; n <- length(x); L <- ncol(fit$driver_levels)
+  x <- fit$driver_x; n <- length(x); L <- fit$driver_K
+  g <- if (identical(fit$driver_path, "mean")) mean(diff(x), na.rm = TRUE) else 0
   out <- sapply(seq_len(L), function(k) {
     idx <- n + seq_len(h) - k
-    ifelse(idx <= n, x[pmax(idx, 1)], x[n])
+    ifelse(idx <= n, x[pmax(idx, 1)], x[n] + g * (idx - n))
   })
   out <- matrix(out, h, L)
+  if (isTRUE(fit$driver_sum)) out <- cbind(rowSums(out))
   colnames(out) <- colnames(fit$driver_levels)
   out
 }

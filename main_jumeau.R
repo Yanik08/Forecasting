@@ -26,8 +26,13 @@ fcst_horizon     <- 12                     # quarters: 2026Q4-2029Q3
 # model specifications below. Results go to output/jumeau/ and figures/jumeau/.
 #   rent:      ARIMA(3,1,0) with the mortgage rate, lags 1 and 2 (spec$driver,
 #              spec$driver_lags; see R/models_jumeau.R and 03_..._jumeau.qmd)
-#   dom_xrent: ARIMA(1,1,1) with the SNB policy rate, lag 1 (BIC comparison
-#              in 03_..._jumeau.qmd).
+#   imp_xoil:  ARIMA(2,1,0) with the strong-franc dummy and euro-area goods
+#              prices in CHF, lag 1 (driver grows at its average rate in the
+#              forecast, driver_path = "mean")
+#   dom_xrent: ARIMA(1,1,0) with euro-area HICP inflation over the past four
+#              quarters, lagged once (driver_sum = 4, one coefficient;
+#              driver_path = "mean")
+#   Orders and drivers selected by BIC (see 03_..._jumeau.qmd).
 
 # Model orders: ARIMA(p,1,q) with drift, on 100 * log(index) seasonally
 # adjusted with X-13 (no seasonal term). Selected by BIC in
@@ -40,9 +45,10 @@ fcst_horizon     <- 12                     # quarters: 2026Q4-2029Q3
 #   headline_ar1: AR(1) on quarterly headline inflation, the standard benchmark
 arima_specs <- list(
   rent      = list(order = c(3, 1, 0), driver = "mortgage_rate", driver_lags = 2),
-  imp_xoil  = list(order = c(0, 1, 2),
-                   dummy = c(from = "2009-01-01", to = "2016-10-01")),  # strong franc
-  dom_xrent = list(order = c(1, 1, 1), driver = "policy_rate", driver_lags = 1),
+  imp_xoil  = list(order = c(2, 1, 0),
+                   dummy = c(from = "2009-01-01", to = "2016-10-01"),
+                   driver = "ea_goods_chf", driver_lags = 1, driver_path = "mean"),  # strong franc
+  dom_xrent = list(order = c(1, 1, 0), driver = "hicp_ea", driver_sum = 4, driver_path = "mean"),
   headline     = list(order = c(0, 1, 1)),
   headline_ar1 = list(order = c(1, 1, 0))
 )
@@ -57,7 +63,7 @@ oil_shock_size <- 50                       # permanent rise in Brent, in %
 # Run --------------------------------------------------------------------------
 
 if (run_cleaning) {
-  source(here("Scripts", "01_load_data.R"))
+  source(here("Scripts", "01_load_data_jumeau.R"))
   # The cleaning is a Quarto notebook: extract its R code and run it
   source(knitr::purl(here("Scripts", "02_dta_cleaning.qmd"),
                      output = tempfile(fileext = ".R"), quiet = TRUE))
