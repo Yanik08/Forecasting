@@ -8,97 +8,81 @@
 
 # Model estimation
 
-This file follows `03_descriptive_analysis.qmd`. We estimate the four block models chosen in 03 on the full sample and run the checks we report. Everything here is **in-sample**: the parameters are estimated once on 2000Q1–2026Q3.
+This file follows `03_descriptive_analysis.qmd`. We estimate the four block models chosen in 03 (written in `R/parameters.R`) on the full sample, interpret their coefficients and check their residuals. Everything here is **in-sample**: the parameters are estimated once on 2000Q1–2026Q3.
 
 The steps are:
 
-1.  **Seasonal adjustment and estimation**: X-13 on each block, then the ARIMAs and the oil ECM on the adjusted series.
+1.  **Estimation**: X-13 on each block, then the three ARIMAs and the oil ECM on the adjusted series.
 2.  **ARIMA blocks**: coefficients and residual checks.
-3.  **Oil ECM**: long-run relation, short-run dynamics, cointegration and exogeneity tests.
+3.  **Oil ECM**: long-run relation, short-run dynamics and residual checks.
 4.  **Check of the forecast recursion**: our own forecast code gives the same numbers as R.
 5.  **Re-aggregation check**: the four blocks rebuild headline CPI.
 
 All functions used here (`fit_blocks()`, `arima_paths()`, ...) are in `R/models.R`, so that 04, 05 and 06 estimate exactly the same models.
 
 ```{r setup}
+# Packages
 library(here)
 library(tidyverse)
-library(urca)       # ur.df() (ADF), ca.jo() (Johansen), cajorls() (VECM)
 library(tseries)    # jarque.bera.test()
+
+# Parameters (models, samples) and shared functions
+source(here("R", "parameters.R"))
 source(here("R", "models.R"))
-
-# Parameters. When the project is run with main.R, its values are used;
-# otherwise the same values are set here so the file can be rendered alone.
-if (!inherits(get0("start_estimation"), "Date")) start_estimation <- as.Date("2000-01-01")
-if (!exists("fcst_horizon"))     fcst_horizon     <- 12
-if (!all(c("rent", "imp_xoil", "dom_xrent") %in% names(get0("arima_specs")))) {
-  arima_specs <- list(rent      = list(order = c(3, 1, 0),
-                                       dummy = c(from = "2000-10-01", to = "2000-10-01")),
-                      imp_xoil  = list(order = c(0, 1, 2),
-                                       dummy   = c(from = "2009-01-01", to = "2016-10-01"),
-                                       dummies = list(ls_2011q4 = c(from = "2011-10-01", to = "2011-10-01"))),
-                      dom_xrent = list(order = c(1, 1, 1),
-                                       dummy = c(from = "2023-01-01", to = "2023-01-01")),
-                      headline  = list(order = c(0, 1, 1)))
-}
-
 dir.create(here("output"), showWarnings = FALSE)
 
-# Quarterly data from 2000Q1, with logs x 100 and the block weights
+# Quarterly data from 2000Q1, with logs x 100, the block weights and the drivers
 q <- load_quarterly(start_estimation)
 range(q$date)
 nrow(q)
 ```
 
-# 1. Seasonal adjustment and estimation
+# 1. Estimation
 
 ```{r}
 # X-13 on each block, then the ARIMAs and the ECM on the adjusted series.
 # fit_blocks() is the same function used by 05 (forecast) and 06 (evaluation).
 fits <- fit_blocks(q, fcst_horizon, arima_specs)
 
-sa         <- lapply(fits$adj, function(a) a$sa)   # adjusted log levels
-arima_fits <- fits$arima                           # rents, imported, domestic
-ecm        <- fits$ecm                             # oil products
-
-# X-13 result per block: automatic model, seasonality found, outliers
-imap_dfr(fits$adj, function(a, b) {
-  tibble(block     = b,
-         x13_model = a$model$model$arima$model,
-         seasonal  = any(a$sf_fc != 0),
-         outliers  = paste(grep("^(AO|LS|TC)", names(coef(a$model)), value = TRUE),
-                           collapse = ", "))
-}) %>%
-  as.data.frame()
+arima_fits <- fits$arima                            # rents, imported, domestic
+ecm        <- fits$ecm                              # oil products
+sa         <- list()                                # adjusted log levels
+for (b in block_names) sa[[b]] <- fits$adj[[b]]$sa
 ```
 
-The X-13 results are the same as in section 3.2 of 03: oil products, imported and domestic goods are adjusted, rents are not (no seasonality). X-13 detects level shifts in 2000Q4 (rents), 2011Q4 (imported goods) and 2023Q1 (domestic goods).
+The seasonal adjustment is the one of 03, section 3.2: oil products, imported and domestic goods are adjusted, rents are not (no seasonality).
 
 # 2. ARIMA blocks
 
 ```{r}
-# The orders are set in main.R (arima_specs), selected by BIC in 03.
 # Coefficients with standard errors and t-statistics
-arima_table <- imap_dfr(arima_fits, function(fit, b) {
-  se <- sqrt(diag(fit$var.coef))
-  tibble(block = b, term = names(coef(fit)), estimate = coef(fit),
-         std_error = se, t_stat = coef(fit) / se)
-})
+arima_table <- tibble()
+for (b in names(arima_fits)) {
+  fit <- arima_fits[[b]]
+  se  <- sqrt(diag(fit$var.coef))
+  arima_table <- bind_rows(arima_table, tibble(
+    block = b, term = names(coef(fit)), estimate = coef(fit),
+    std_error = se, t_stat = coef(fit) / se))
+}
 arima_table %>%
   mutate(across(where(is.double), ~ round(.x, 3))) %>%
   as.data.frame()
 
-# Fit and residual checks per block, two separate tests:
-#   Ljung-Box on 8 lags (two years), degrees of freedom corrected for the
-#     number of ARMA coefficients. H0 = no autocorrelation in the residuals.
+# Residual checks per block (small p-value = problem):
+#   Ljung-Box, 8 lags (two years), degrees of freedom corrected for the
+#     number of ARMA coefficients. H0 = no autocorrelation.
 #   Jarque-Bera. H0 = normal residuals (skewness 0, kurtosis 3).
-diagnostics <- imap_dfr(arima_fits, function(fit, b) {
-  k  <- sum(fit$arma[1:4])
-  lb <- Box.test(residuals(fit), lag = 8, type = "Ljung-Box", fitdf = k)
-  jb <- jarque.bera.test(residuals(fit))
-  tibble(block = b, aic = AIC(fit), bic = BIC(fit),
-         ljung_box_p = lb$p.value, jarque_bera_p = jb$p.value)
-})
+#   ARCH: Ljung-Box on the squared residuals, 4 lags. H0 = constant variance.
+diagnostics <- tibble()
+for (b in names(arima_fits)) {
+  e <- residuals(arima_fits[[b]])
+  k <- arima_fits[[b]]$arma[1] + arima_fits[[b]]$arma[2]   # number of AR and MA terms
+  diagnostics <- bind_rows(diagnostics, tibble(
+    block         = b,
+    ljung_box_p   = Box.test(e, lag = 8, type = "Ljung-Box", fitdf = k)$p.value,
+    jarque_bera_p = jarque.bera.test(e)$p.value,
+    arch_p        = Box.test(e^2, lag = 4, type = "Ljung-Box")$p.value))
+}
 diagnostics %>%
   mutate(across(where(is.double), ~ round(.x, 3))) %>%
   as.data.frame()
@@ -107,19 +91,19 @@ write_csv(left_join(arima_table, diagnostics, by = "block"),
           here("output", "estimates_arima.csv"))
 ```
 
-From script 03:
+Each block has an external driver and an outlier dummy; imported goods also have the strong-franc dummy (03, section 5). The dummies are zero in the forecast.
 
-- **Rents, ARIMA(3,1,0)**: three significant AR terms and a drift of 0.36 % per quarter (about 1.4 % per year).
-- **Imported excl. oil, ARIMA(0,1,2) with a dummy for 2009Q1–2016Q4**: a significant second MA term (0.40). The dummy captures the strong-franc period: growth was 0.53 pp lower per quarter during these years (t = −3.3). Outside this period the drift is close to zero (0.03 % per quarter), which is the growth used in the forecast.
-- **Domestic excl. rents, ARIMA(1,1,1)**: ar1 = 0.83, ma1 = −0.45 and a significant drift of 0.15 % per quarter.
+- **Rents, ARIMA(3,1,0) with the mortgage rate (lags 1 and 2).** Swiss rents are legally tied to the mortgage rate: under the tenancy ordinance (Art. 13 VMWG), a rise of 0.25 pp allows a rent increase of up to 3 %. A rise of 1 pp in the mortgage rate raises rent growth by 0.97 pp in the following quarter and 0.72 pp in the quarter after (t = 6.8 and 5.0), in line with the delay between a rate change and the rent adjustment (notice periods and the quarterly rent survey). The three AR terms (0.84, −0.67, 0.50) describe the slow, cyclical adjustment of rents. The drift of 0.39 % per quarter (t = 8.7), about 1.6 % per year, is rent growth at a constant mortgage rate. The dummy captures the jump of rents in 2000Q4 (+0.41 pp, t = 3.9).
+- **Imported excl. oil, ARIMA(2,1,0) with euro-area goods prices in CHF (lag 1).** A 1 % rise of euro-area goods prices in francs raises imported-goods inflation by 0.045 pp in the next quarter (t = 2.3), and the second AR term is significant (0.45, t = 5.0). The two dummies stay significant: growth was 0.43 pp lower per quarter in the strong-franc years 2009–2016 (t = −2.5), and import prices fell by 2.0 pp in 2011Q4 (t = −4.6), when the franc peaked and the SNB introduced the EUR/CHF floor. Outside these periods the drift is about zero (0.01 % per quarter).
+- **Domestic excl. rents, ARIMA(1,1,0) with euro-area inflation over the four previous quarters.** 1 pp of euro-area inflation raises domestic inflation by 0.055 pp per quarter (t = 3.7), about 0.2 pp per year, and inflation depends on its own last quarter (ar1 = 0.44, t = 4.9). The drift is not significant (0.02 % per quarter): the long-run inflation of domestic goods is explained by euro-area inflation. The dummy captures the increase of electricity tariffs in January 2023 (+0.96 pp, t = 6.8), an administered price.
 
-**Outlier dummies.** Without correction, normality of the residuals is rejected for the three blocks (Jarque-Bera p ≤ 0.001). In each block it comes from one extreme quarter: 2000Q4 for rents, 2011Q4 for imported goods, 2023Q1 for domestic goods. These are the quarters where X-13 detects a level shift, independently of our models. Following the lecture (section 2.2.4, irregular effects), each block includes an impulse dummy for that quarter: one quarter in growth, a permanent level shift in levels, zero in the forecast. In the recursive evaluation (06), a dummy enters only from origins after its date.
+In the forecast the mortgage rate is held at its last value (1.25 %), and the two euro-area price indices grow at their average quarterly change since 2000 (`driver_path = "mean"` in `R/parameters.R`): about 2.2 % per year for the euro-area HICP and close to zero for euro-area goods prices in CHF, whose rise in euros has been offset by the appreciation of the franc. Holding a price level constant instead would mean zero foreign inflation over the whole horizon.
 
-With the dummies, the residuals pass both tests: Jarque-Bera p = 0.39 (rents), 0.43 (imported) and 0.12 (domestic), Ljung-Box p = 0.79, 0.05 and 0.21. Normality is no longer rejected, which justifies the Gaussian density forecast. For imported goods the Ljung-Box p-value is at the limit (0.052), but not below 5 %. The dummies hardly move the point forecast of headline inflation (at most 0.02 pp).
+**Residuals.** No block shows autocorrelation (Ljung-Box p = 0.88 for rents, 0.11 for imported goods and 0.24 for domestic goods) or changing variance (ARCH p ≥ 0.19). Normality is not rejected for imported goods (Jarque-Bera p = 0.43) and is at the limit for rents and domestic goods (p = 0.049 and 0.037): the residuals have slightly fat tails, so the Gaussian density forecast in 05 may somewhat understate the probability of large surprises.
 
 # 3. Oil ECM
 
-The ECM is estimated in two steps (Engle-Granger), on seasonally adjusted oil products. Brent and the USD rate are not seasonal and are used as they are.
+The ECM is estimated in two steps (Engle-Granger), on seasonally adjusted oil products, with one lag of each variable. Brent and the USD rate are not seasonal and are used as they are. Cointegration, exogeneity of Brent and USD and the number of lags are tested in 03, section 6.
 
 ```{r}
 # Step 1: long-run relation
@@ -134,10 +118,11 @@ round(summary(ecm$lr)$coefficients, 3)
 round(summary(ecm$sr)$coefficients, 3)
 summary(ecm$sr)$r.squared
 
-# Residual checks of the ECM, as for the ARIMA blocks:
-#   Ljung-Box (H0 = no autocorrelation) and Jarque-Bera (H0 = normality)
-c(ljung_box_p   = Box.test(residuals(ecm$sr), lag = 8, type = "Ljung-Box")$p.value,
-  jarque_bera_p = jarque.bera.test(residuals(ecm$sr))$p.value) %>%
+# Residual checks, as for the ARIMA blocks: Ljung-Box, Jarque-Bera and ARCH
+e_oil <- residuals(ecm$sr)
+c(ljung_box_p   = Box.test(e_oil, lag = 8, type = "Ljung-Box")$p.value,
+  jarque_bera_p = jarque.bera.test(e_oil)$p.value,
+  arch_p        = Box.test(e_oil^2, lag = 4, type = "Ljung-Box")$p.value) %>%
   round(3)
 
 ecm_table <- bind_rows(
@@ -148,61 +133,9 @@ write_csv(ecm_table, here("output", "estimates_ecm.csv"))
 
 **Long run.** Oil product prices rise by 0.42 % when Brent rises by 1 % and by 0.60 % when the franc weakens by 1 % against the USD, plus a trend of 0.41 % per quarter (about 1.6 % per year) for taxes and margins.
 
-**Short run.** The adjustment coefficient α = −0.45 (t = −5.2) is negative and significant: about 45 % of a deviation from the long-run level is corrected each quarter. Within the same quarter, Brent passes 0.30 and the USD rate 0.49. The model explains 83 % of quarterly oil product inflation, and the residuals show no autocorrelation (Ljung-Box p = 0.45) and are normal (Jarque-Bera p = 0.35).
+**Short run.** The adjustment coefficient α = −0.45 (t = −5.2) is negative and significant: about 45 % of a deviation from the long-run level is corrected each quarter (half-life of about 1.2 quarters). Pass-through is fast: within the same quarter, Brent passes 0.30 and the USD rate 0.49, compared with long-run elasticities of 0.42 and 0.60. The lagged terms are not significant at 5 %; we keep them so that all three variables have the same lag structure. The model explains 83 % of quarterly oil product inflation, and the residuals show no autocorrelation (Ljung-Box p = 0.45), no changing variance (ARCH p = 0.36) and are normal (Jarque-Bera p = 0.35).
 
-check if ECM is right model for oil
-
-```{r}
-# The three variables of the oil block
-oil_vars <- list(oil = sa$oil, brent = q$y_brent, usd = q$y_usd)
-
-# --- 1. Unit roots in levels ---
-# ADF with constant and trend, lags by BIC. H0 = unit root.
-imap_dfr(oil_vars, function(x, v) {
-  adf <- ur.df(x, type = "trend", lags = 4, selectlags = "BIC")
-  tibble(variable = v, adf_stat = adf@teststat[1], cv_5pct = adf@cval[1, "5pct"])
-}) %>%
-  mutate(across(where(is.double), ~ round(.x, 2))) %>%
-  as.data.frame()
-
-# --- 2. Engle-Granger: is the long-run residual stationary? ---
-# ADF on the residuals z_t. The critical value is not the usual ADF one:
-# with 2 regressors plus a trend, the 5% value is about -4.10 (MacKinnon 2010).
-eg <- ur.df(ecm$ect, type = "none", lags = 4, selectlags = "BIC")
-c(eg_stat = round(eg@teststat[1], 2), cv_5pct = -4.10)
-
-# --- 3. Johansen trace test ---
-# r = number of cointegrating relations; reject "r = 0" if stat > critical value.
-# K = 2 lags in levels, trend in the cointegrating relation.
-jo <- ca.jo(as.data.frame(oil_vars),
-            type = "trace", ecdet = "trend", K = 2, spec = "transitory")
-cbind(stat = round(jo@teststat, 2), jo@cval)
-
-# --- 4. Exogeneity of Brent and USD: loadings of the VECM ---
-# The single-equation ECM treats Brent and USD as given. alpha measures how
-# strongly each variable adjusts to the long-run gap: it should be
-# significant for oil products and not for Brent or USD. H0 = alpha = 0.
-vecm <- cajorls(jo, r = 1)$rlm
-map(summary(vecm), function(s) s$coefficients["ect1", ]) %>%
-  bind_rows(.id = "equation") %>%
-  mutate(across(where(is.double), ~ round(.x, 3))) %>%
-  as.data.frame()
-
-# --- 5. Same long-run effect of Brent and USD? ---
-# If yes, Brent in CHF (brent + usd) would be enough. F-test of the
-# restricted model against the unrestricted one; with I(1) regressors, read
-# it as indicative only.
-lr_restricted   <- lm(oil ~ I(brent + usd) + seq_along(oil), data = oil_vars)
-lr_unrestricted <- lm(oil ~ brent + usd + seq_along(oil), data = oil_vars)
-anova(lr_restricted, lr_unrestricted)
-```
-
-The tests confirm the choices of section 6 of 03:
-
-- **Unit roots**: oil products, Brent and USD are all non-stationary in levels (ADF −3.13, −2.64 and −2.57, against −3.43).
-- **Cointegration**: the Engle-Granger test rejects no cointegration (−5.87 vs −4.10). The Johansen test rejects r = 0 (44.14 \> 42.44) and does not reject r ≤ 1, so there is exactly one long-run relation.
-- **Weak exogeneity**: in the VECM only oil products adjust to the long-run gap (loading −0.45, p = 0.01); the loadings of Brent (p = 0.87) and USD (p = 0.55) are not significant. Brent and USD are therefore weakly exogenous, and estimating a single equation for oil products is justified.
-- **Brent vs. USD**: equal elasticities are rejected (F = 15.1, p \< 0.001), so the two drivers are kept separately.
+The ECM is a conditional model: forecasts of oil products need paths for Brent and the USD rate. We hold both at their last observed value (random walk without drift).
 
 # 4. Check of the forecast recursion
 
@@ -210,14 +143,16 @@ The tests confirm the choices of section 6 of 03:
 # arima_paths() is our own implementation of the optimal forecast (doc,
 # section 3.2): future shocks set to zero, past values and shocks kept.
 # With zero shocks it must give the same point forecast as R's predict().
-imap_dfr(arima_fits, function(fit, b) {
+check <- tibble()
+for (b in names(arima_fits)) {
+  fit    <- arima_fits[[b]]
   y      <- sa[[b]]
   ours   <- drop(arima_paths(fit, y, fcst_horizon))
   theirs <- predict(fit, n.ahead = fcst_horizon,
                     newxreg = arima_newxreg(fit, length(y), fcst_horizon))$pred
-  tibble(block = b, max_difference = max(abs(ours - theirs)))
-}) %>%
-  as.data.frame()
+  check  <- bind_rows(check, tibble(block = b, max_difference = max(abs(ours - theirs))))
+}
+as.data.frame(check)
 ```
 
 The largest difference is of the order of 10⁻¹³, i.e. rounding error. Our forecast code therefore implements the optimal forecast correctly, and can be used for the simulated paths in 05, which `predict()` cannot produce.

@@ -20,27 +20,14 @@ The steps are:
 All functions used here (`forecast_point()`, `wald_hac()`, `dm_test()`, ...) are in `R/models.R`.
 
 ```{r setup}
+# Packages
 library(here)
 library(tidyverse)
 library(sandwich)   # NeweyWest(), used by wald_hac()
-source(here("R", "models.R"))
 
-# Parameters. When the project is run with main.R, its values are used;
-# otherwise the same values are set here so the file can be rendered alone.
-if (!inherits(get0("start_estimation"), "Date")) start_estimation <- as.Date("2000-01-01")
-if (!inherits(get0("first_origin"), "Date"))     first_origin     <- as.Date("2012-10-01")
-if (!exists("fcst_horizon"))     fcst_horizon     <- 12
-if (!all(c("rent", "imp_xoil", "dom_xrent", "headline", "headline_ar1") %in% names(get0("arima_specs")))) {
-  arima_specs <- list(rent      = list(order = c(3, 1, 0),
-                                       dummy = c(from = "2000-10-01", to = "2000-10-01")),
-                      imp_xoil  = list(order = c(0, 1, 2),
-                                       dummy   = c(from = "2009-01-01", to = "2016-10-01"),
-                                       dummies = list(ls_2011q4 = c(from = "2011-10-01", to = "2011-10-01"))),
-                      dom_xrent = list(order = c(1, 1, 1),
-                                       dummy = c(from = "2023-01-01", to = "2023-01-01")),
-                      headline     = list(order = c(0, 1, 1)),
-                      headline_ar1 = list(order = c(1, 1, 0)))
-}
+# Parameters (models, samples, horizon) and shared functions
+source(here("R", "parameters.R"))
+source(here("R", "models.R"))
 
 dir.create(here("output"),  showWarnings = FALSE)
 dir.create(here("figures"), showWarnings = FALSE)
@@ -70,7 +57,7 @@ We use 55 forecast origins, from 2012Q4 to 2026Q2. The number of evaluated forec
 #
 # Benchmarks, computed at every origin as well:
 #   arima: the same approach applied directly to headline CPI (X-13
-#          adjustment, ARIMA(0,1,1) from main.R, seasonal component added
+#          adjustment, ARIMA(0,1,1) from R/parameters.R, seasonal component added
 #          back), i.e. without disaggregation. Shows whether forecasting the
 #          four blocks separately adds value.
 #   ar1:   AR(1) on quarterly headline inflation, i.e. ARIMA(1,1,0) with
@@ -80,39 +67,36 @@ We use 55 forecast origins, from 2012Q4 to 2026Q2. The number of evaluated forec
 #   mean:  sample mean of y-y inflation up to the origin (white-noise
 #          benchmark of the course). 1 - MSFE ratio against it is the
 #          predictive R-squared.
-recursive <- map_dfr(origins, function(t) {
-  hist <- q[1:t, ]
-  fc   <- forecast_point(hist, H, arima_specs)
+recursive <- tibble()
+for (t in origins) {
+  hist <- q[1:t, ]                                   # data available at the origin
+  fc   <- forecast_point(hist, H, arima_specs)       # our bottom-up model
 
   # Headline benchmarks: X-13 on headline CPI, model on the adjusted series,
-  # seasonal component added back, then y-y inflation (the level four
-  # quarters earlier is observed for h <= 4, forecast afterwards)
-  y   <- hist$y_cpi
+  # seasonal component added back, then y-y inflation (yoy_forecast() in
+  # R/models.R)
   adj <- x13_adjust(hist$cpi_total, min(hist$date), H)
-  headline_yy <- function(spec) {
-    y_fc  <- arima_paths(fit_arima(adj$sa, spec), adj$sa, H) + adj$sf_fc
-    y_all <- c(y, drop(y_fc))
-    y_all[length(y) + 1:H] - y_all[length(y) + 1:H - 4]
-  }
+  arima_fc <- arima_paths(fit_arima(adj$sa, arima_specs$headline), adj$sa, H) + adj$sf_fc
+  ar1_fc   <- arima_paths(fit_arima(adj$sa, arima_specs$headline_ar1), adj$sa, H) + adj$sf_fc
 
-  n_t <- nrow(hist)
-  blk_yy <- map_dfc(setNames(nm = block_names), function(b) {
-    y_all <- c(hist[[paste0("y_", b)]], drop(fc$blocks[[b]]))
-    y_all[n_t + 1:H] - y_all[n_t + 1:H - 4]
-  }) %>% rename_with(~ paste0("fc_", .x))
-  w_t <- as_tibble_row(setNames(latest_weights(hist), paste0("w_", block_names)))
-  
-  bind_cols(
-    tibble(origin = q$date[t], h = 1:H, target = fc$dates,
-           model = fc$headline,
-           arima = headline_yy(arima_specs$headline),
-           ar1   = headline_yy(arima_specs$headline_ar1),
-           rw    = hist$pi_cpi[t],
-           mean  = mean(hist$pi_cpi, na.rm = TRUE),
-           pi_origin = hist$pi_cpi[t],
-           brent_yy_origin = hist$y_brent[t] - hist$y_brent[t - 4]),
-    blk_yy, w_t)
-})
+  rows <- tibble(origin = q$date[t], h = 1:H, target = fc$dates,
+                 model = fc$headline,
+                 arima = yoy_forecast(hist$y_cpi, arima_fc),
+                 ar1   = yoy_forecast(hist$y_cpi, ar1_fc),
+                 rw    = hist$pi_cpi[t],
+                 mean  = mean(hist$pi_cpi, na.rm = TRUE),
+                 pi_origin = hist$pi_cpi[t],
+                 brent_yy_origin = hist$y_brent[t] - hist$y_brent[t - 4])
+
+  # Forecast y-y inflation of each block, and the weights at the origin
+  for (b in block_names) {
+    rows[[paste0("fc_", b)]] <- yoy_forecast(hist[[paste0("y_", b)]], fc$blocks[[b]])
+  }
+  w_t <- latest_weights(hist)
+  for (b in block_names) rows[[paste0("w_", b)]] <- w_t[[b]]
+
+  recursive <- bind_rows(recursive, rows)
+}
 
 # Add the outcome (observed headline y-y inflation at the target date)
 recursive <- recursive %>%
@@ -196,29 +180,47 @@ The forecasts follow the outcome closely over the first quarters and then conver
 #   Weak efficiency: h-step errors are at most MA(h-1). We fit an MA(h-1)
 #     to the errors and test that its residuals are white noise (Ljung-Box,
 #     4 lags); for h = 1 this is a Ljung-Box test on the errors themselves.
-# p-values: small = reject.
-absolute <- evaluated %>%
-  group_by(h) %>%
-  group_modify(function(d, key) {
-    h <- key$h
-    mz     <- lm(actual ~ model, data = d)
-    unbias <- lm(error ~ 1, data = d)
-    strong <- lm(error ~ model + pi_origin + brent_yy_origin + error_lag, data = d)
-    tibble(n            = nrow(d),
-           n_strong     = nobs(strong),      # first h origins have no error_lag
-           mean_error   = mean(d$error),
-           var_error    = mean((d$error - mean(d$error))^2),
-           rmse         = sqrt(mean(d$error^2)),
-           mz_alpha     = coef(mz)[[1]],
-           mz_beta      = coef(mz)[[2]],
-           mz_p         = wald_hac(mz, diag(2), c(0, 1), h),
-           unbiased_p   = wald_hac(unbias, matrix(1), 0, h),
-           strong_eff_p = wald_hac(strong, diag(5), rep(0, 5), h),
-           weak_eff_p   = weak_efficiency_p(d$error, h))
-  }) %>%
-  ungroup()
+# Each test gives a statistic (Wald chi-squared; t for unbiasedness, with
+# the sign of the mean error; Ljung-Box Q for weak efficiency) and its
+# p-value. Small p-value = reject.
+absolute     <- tibble()
+strong_coefs <- tibble()    # coefficients of the strong-efficiency regression (section 5)
+for (h in 1:H) {
+  d <- evaluated[evaluated$h == h, ]                # forecasts at horizon h
+  mz     <- lm(actual ~ model, data = d)
+  unbias <- lm(error ~ 1, data = d)
+  strong <- lm(error ~ model + pi_origin + brent_yy_origin + error_lag, data = d)
+  t_mz     <- wald_hac(mz, diag(2), c(0, 1), h)
+  t_unbias <- wald_hac(unbias, matrix(1), 0, h)
+  t_strong <- wald_hac(strong, diag(5), rep(0, 5), h)
+  t_weak   <- weak_efficiency(d$error, h)
+  absolute <- bind_rows(absolute, tibble(
+    h               = h,
+    n               = nrow(d),
+    n_strong        = nobs(strong),                 # first h origins have no error_lag
+    mean_error      = mean(d$error),
+    var_error       = mean((d$error - mean(d$error))^2),
+    rmse            = sqrt(mean(d$error^2)),
+    mz_alpha        = coef(mz)[[1]],
+    mz_beta         = coef(mz)[[2]],
+    mz_stat         = t_mz[["stat"]],
+    mz_p            = t_mz[["p"]],
+    unbiased_t      = sign(mean(d$error)) * sqrt(t_unbias[["stat"]]),
+    unbiased_p      = t_unbias[["p"]],
+    strong_eff_stat = t_strong[["stat"]],
+    strong_eff_p    = t_strong[["p"]],
+    weak_eff_stat   = t_weak[["stat"]],
+    weak_eff_p      = t_weak[["p"]]))
+
+  # Strong-efficiency coefficients with their Newey-West t-statistics
+  se <- sqrt(diag(NeweyWest(strong, lag = h - 1, prewhite = FALSE, adjust = TRUE)))
+  strong_coefs <- bind_rows(strong_coefs, tibble(
+    h = h, term = names(coef(strong)), estimate = coef(strong), t = coef(strong) / se))
+}
 
 absolute %>%
+  select(h, n, n_strong, mean_error, var_error, rmse, mz_alpha, mz_beta,
+         mz_p, unbiased_p, strong_eff_p, weak_eff_p) %>%
   mutate(across(-c(h, n, n_strong), ~ round(.x, 3))) %>%
   as.data.frame()
 
@@ -242,11 +244,11 @@ ggsave(here("figures", "error_variance_by_h.png"), variance_chart,
        width = 7, height = 4, dpi = 300, bg = "white")
 ```
 
-- **Unbiasedness**: the forecasts are unbiased at every horizon. The mean error is between −0.13 and +0.08 pp, and the test never rejects (p \> 0.65).
-- **Mincer-Zarnowitz**: not rejected up to five quarters ahead (p \> 0.06), but rejected from h = 6 on (p \< 0.05). At long horizons the slope b is negative: the forecasts are close to the long-run level and carry little information on the actual outcome, which is dominated by the shocks of the period.
-- **Strong efficiency**: rejected at every horizon (p \< 0.02). The information set includes the forecast, current inflation, the recent change in Brent and the last forecast error known at the origin, so it contains the past errors used for weak efficiency. Information available at the origin could therefore still be used to improve the forecasts. The test loses the first h origins, for which no past error is observed yet (54 forecasts at h = 1, 32 at h = 12).
-- **Weak efficiency**: rejected at 5 % at h = 1 and h = 5–7, not at the other horizons. Some autocorrelation remains in the errors, consistent with the persistent misses during the 2021–2023 surge.
-- **Error variance**: it increases with the horizon up to about two years (from 0.13 to 1.54) and is roughly stable afterwards, as expected for an optimal forecast. The slight decline at the longest horizons comes from the smaller number of observations, which excludes the latest origins.
+- **Unbiasedness**: the forecasts are unbiased at every horizon. The mean error is between −0.13 and +0.10 pp, and the test never rejects (p ≥ 0.60).
+- **Mincer-Zarnowitz**: not rejected up to ten quarters ahead (p \> 0.10), but rejected at h = 11 and 12 (p \< 0.05). From h = 6 on the slope b is negative: the forecasts are close to the long-run level and carry little information on the actual outcome, which is dominated by the shocks of the period.
+- **Strong efficiency**: not rejected at h = 1, 4, 5, 7 and 8 (p \> 0.08), rejected at the other horizons. The information set includes the forecast, current inflation, the recent change in Brent and the last forecast error known at the origin, so it contains the past errors used for weak efficiency. Information available at the origin could therefore still be used to improve the forecasts. The test loses the first h origins, for which no past error is observed yet (54 forecasts at h = 1, 32 at h = 12).
+- **Weak efficiency**: not rejected up to three quarters ahead (p \> 0.10) nor at h = 7, 10, 11 and 12, rejected at h = 4–6, 8 and 9 (p \< 0.04). Some autocorrelation remains in the errors at medium horizons, consistent with the persistent misses during the 2021–2023 surge.
+- **Error variance**: it increases with the horizon up to about two years (from 0.10 to 1.40) and is roughly stable afterwards, as expected for an optimal forecast. The slight decline at the longest horizons comes from the smaller number of observations, which excludes the latest origins.
 
 # 4. Relative standards
 
@@ -254,26 +256,31 @@ ggsave(here("figures", "error_variance_by_h.png"), variance_chart,
 # Comparison with each benchmark, by horizon.
 #   msfe_ratio / mafe_ratio: mean squared / absolute error of our model
 #     divided by that of the benchmark; < 1 means our model is more accurate.
-#   dm_*_p: Diebold-Mariano test of equal accuracy (slides 3.1.2 IV.2),
+#   dm_*: Diebold-Mariano test of equal accuracy (slides 3.1.2 IV.2),
 #     Newey-West long-run variance of the loss differential with h-1 lags,
-#     Harvey-Leybourne-Newbold correction, Student t. Small = significant.
+#     Harvey-Leybourne-Newbold correction, Student t: statistic (negative =
+#     our model more accurate) and p-value (small = significant).
 # The bottom-up model is not nested in any of the benchmarks.
-relative <- evaluated %>%
-  group_by(h) %>%
-  group_modify(function(d, key) {
-    h <- key$h
-    e <- d$actual - d$model
-    map_dfr(c("ar1", "arima", "rw", "mean"), function(b) {
-      e_b <- d$actual - d[[b]]
-      tibble(benchmark  = b,
-             msfe_ratio = mean(e^2) / mean(e_b^2),
-             dm_msfe_p  = dm_test(e, e_b, h, "squared")[["p"]],
-             mafe_ratio = mean(abs(e)) / mean(abs(e_b)),
-             dm_mafe_p  = dm_test(e, e_b, h, "absolute")[["p"]])
-    })
-  }) %>%
-  ungroup() %>%
-  arrange(benchmark, h)
+relative <- tibble()
+for (h in 1:H) {
+  d <- evaluated[evaluated$h == h, ]                # forecasts at horizon h
+  e <- d$actual - d$model                           # our errors
+  for (b in c("ar1", "arima", "rw", "mean")) {
+    e_b    <- d$actual - d[[b]]                     # benchmark errors
+    dm_sq  <- dm_test(e, e_b, h, "squared")
+    dm_abs <- dm_test(e, e_b, h, "absolute")
+    relative <- bind_rows(relative, tibble(
+      h            = h,
+      benchmark    = b,
+      msfe_ratio   = mean(e^2) / mean(e_b^2),
+      dm_msfe_stat = dm_sq[["stat"]],
+      dm_msfe_p    = dm_sq[["p"]],
+      mafe_ratio   = mean(abs(e)) / mean(abs(e_b)),
+      dm_mafe_stat = dm_abs[["stat"]],
+      dm_mafe_p    = dm_abs[["p"]]))
+  }
+}
+relative <- arrange(relative, benchmark, h)
 
 write_csv(relative, here("output", "eval_relative.csv"))
 
@@ -285,32 +292,24 @@ relative %>%
   as.data.frame()
 ```
 
-- **Random walk**: our model is more accurate at every horizon, and the gain grows with the horizon, from 24 % at h = 1 to 57 % at h = 12 (MSFE ratios 0.76 to 0.43). The difference is significant at 10 % from h = 6 on.
-- **Historical mean**: our model is much more accurate up to three quarters ahead (MSFE ratios 0.10 to 0.60, significant), and about as accurate at longer horizons, where both forecasts are close to the long-run average.
-- **Headline ARIMA(0,1,1)**: our model is more accurate one quarter ahead (MSFE ratio 0.87) and about as accurate at longer horizons (ratios 1.02 to 1.09). None of the differences is significant.
-- **Headline AR(1)**: our model is more accurate one quarter ahead (MSFE ratio 0.93, not significant), but less accurate from two to five quarters ahead (ratios 1.12 to 1.22), significantly so at h = 3, 4 and 5 (p \< 0.05). From six quarters on the difference is small (ratios 1.02 to 1.09) and not significant.
+- **Random walk**: our model is more accurate at every horizon, and the gain grows with the horizon, from 38 % at h = 1 to 59 % at h = 12 (MSFE ratios 0.62 to 0.41). The difference is significant at 5 % at h = 1 and at 10 % at h = 2 and from h = 6 on.
+- **Historical mean**: our model is much more accurate up to three quarters ahead (MSFE ratios 0.08 to 0.46, significant), and about as accurate at longer horizons, where both forecasts are close to the long-run average.
+- **Headline ARIMA(0,1,1)**: our model is more accurate at every horizon, most clearly up to five quarters ahead (MSFE ratios 0.71 to 0.88); at longer horizons the ratios are 0.93 to 0.98. The difference is significant at 10 % one quarter ahead (p = 0.05), not at the other horizons.
+- **Headline AR(1)**: our model is more accurate at every horizon (MSFE ratios 0.76 one quarter ahead, 0.93 to 0.98 afterwards). None of the differences is significant (p \> 0.10).
 
-Forecasting the four blocks separately clearly outperforms the naive benchmarks (random walk and mean). Against direct models of headline inflation, it is more accurate one quarter ahead, but not at longer horizons: the AR(1) is more accurate at horizons of two to five quarters. The errors of the four block models add up in the aggregate, while a single model of headline inflation benefits from errors of the components partly offsetting each other. The bottom-up model nevertheless shows which components drive inflation and allows conditional forecasts for oil prices (section 3 of 05), which a direct model of headline CPI does not.
+Forecasting the four blocks separately clearly outperforms the naive benchmarks (random walk and mean). Against direct models of headline inflation, it is more accurate at every horizon, most clearly in the first year, although with about 50 forecasts these differences are not significant (except against the ARIMA one quarter ahead, at 10 %). The external drivers bring most of the gain at horizons of two to five quarters, where the model without drivers was less accurate than the AR(1). The bottom-up model also shows which components drive inflation and allows conditional forecasts for oil prices (section 3 of 05), which a direct model of headline CPI does not.
 
-# 5. Diagnostics: why does the AR(1) win at medium horizons?
+# 5. Diagnostics: our model and the AR(1) at medium horizons
 
 Exploratory checks, not (yet) part of the report.
 
 ```{r diag-strong-efficiency}
-# Strong-efficiency regression, coefficient by coefficient:
+# Strong-efficiency regression of section 3, coefficient by coefficient:
 #   error = b0 + b1 * forecast + b2 * pi_origin + b3 * brent_yy_origin
 #           + b4 * error_lag
 # t-statistics with the same Newey-West s.e. (h-1 lags) as wald_hac().
 # |t| > 2: that variable, known at the origin, predicts our errors.
-strong_coefs <- evaluated %>%
-  group_by(h) %>%
-  group_modify(function(d, key) {
-    fit <- lm(error ~ model + pi_origin + brent_yy_origin + error_lag, data = d)
-    se  <- sqrt(diag(sandwich::NeweyWest(fit, lag = key$h - 1,
-                                         prewhite = FALSE, adjust = TRUE)))
-    tibble(term = names(coef(fit)), estimate = coef(fit), t = coef(fit) / se)
-  }) %>%
-  ungroup()
+# (strong_coefs is computed in section 3, from the same regressions.)
 
 # Estimates
 strong_coefs %>%
@@ -334,18 +333,18 @@ evaluated %>%
   mutate(across(-h, ~ round(.x, 2))) %>%
   as.data.frame()
 
-# Same regression, reparametrised: the coefficient on (model - pi_origin)
+# Similar regression, reparametrised: the coefficient on (model - pi_origin)
 # measures whether the move our forecast predicts away from current inflation
 # actually happens (0 = fully, -1 = not at all)
-evaluated %>%
-  group_by(h) %>%
-  group_modify(function(d, key) {
-    fit <- lm(error ~ I(model - pi_origin) + pi_origin + brent_yy_origin, data = d)
-    se  <- sqrt(diag(sandwich::NeweyWest(fit, lag = key$h - 1,
-                                         prewhite = FALSE, adjust = TRUE)))
-    tibble(term = names(coef(fit)), estimate = coef(fit), t = coef(fit) / se)
-  }) %>%
-  ungroup() %>%
+reparam_coefs <- tibble()
+for (h in 1:H) {
+  d   <- evaluated[evaluated$h == h, ]
+  fit <- lm(error ~ I(model - pi_origin) + pi_origin + brent_yy_origin, data = d)
+  se  <- sqrt(diag(NeweyWest(fit, lag = h - 1, prewhite = FALSE, adjust = TRUE)))
+  reparam_coefs <- bind_rows(reparam_coefs, tibble(
+    h = h, term = names(coef(fit)), estimate = coef(fit), t = coef(fit) / se))
+}
+reparam_coefs %>%
   filter(term == "I(model - pi_origin)") %>%
   mutate(across(c(estimate, t), ~ round(.x, 2))) %>%
   as.data.frame()
@@ -370,10 +369,11 @@ evaluated %>%
 
 ```{r diag-block-contributions}
 # Actual y-y inflation of each block
-act_blocks <- q %>%
-  transmute(target = date,
-            across(all_of(paste0("y_", block_names)), ~ .x - lag(.x, 4))) %>%
-  rename_with(~ sub("^y_", "act_", .x), -target)
+act_blocks <- tibble(target = q$date)
+for (b in block_names) {
+  y <- q[[paste0("y_", b)]]
+  act_blocks[[paste0("act_", b)]] <- y - lag(y, 4)
+}
 
 # Weighted error contribution of each block: w_b / sum(w) * (actual_b - forecast_b).
 # Approximate (ignores Q4 chain-linking), so the contributions sum to the

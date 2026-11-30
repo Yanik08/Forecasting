@@ -209,5 +209,26 @@ variable_mortgage <- read_snb(raw(f_mortgage)) |>
   transmute(date = ym(Date), variable_mortgage_rate = Value)
 
 
+# 11. Euro area HICP for goods ---------------------------------------------
+# Eurostat, prc_hicp_minr (HICP, ECOICOP ver. 2), euro area (EA, changing
+# composition), goods (GD = all goods: food, energy and industrial goods),
+# index 2025 = 100, not seasonally adjusted, monthly since 2000.
+# Driver of imported goods excl. oil, converted into CHF with the exchange
+# rate of section 4 (02_dta_cleaning.qmd, external drivers).
+f_hicp_goods <- "eurostat_hicp_ea_goods.csv"
+if (needs_download(f_hicp_goods)) {
+  eurostat::get_eurostat("prc_hicp_minr", time_format = "date", cache = FALSE,
+                         filters = list(geo = "EA", unit = "I25", coicop18 = "GD")) |>
+    write_csv(raw(f_hicp_goods))
+  log_download(raw(f_hicp_goods), "Eurostat prc_hicp_minr",
+               "eurostat::get_eurostat('prc_hicp_minr'), geo=EA, unit=I25, coicop18=GD")
+}
+
+hicp_ea_goods <- read_csv(raw(f_hicp_goods), show_col_types = FALSE) |>
+  rename(any_of(c(date = "TIME_PERIOD", date = "time"))) |>
+  select(date, index = values) |>
+  filter(!is.na(index))                  # the index starts in 2000
+
+
 message("01_load_data.R done: cpi_index, cpi_weights, gdp, fx, policy_rates, brent, ",
-        "hicp_ea, unemployed, reference_rate, variable_mortgage")
+        "hicp_ea, unemployed, reference_rate, variable_mortgage, hicp_ea_goods")
