@@ -32,10 +32,13 @@ source(here("R", "models.R"))
 if (!inherits(get0("start_estimation"), "Date")) start_estimation <- as.Date("2000-01-01")
 if (!exists("fcst_horizon"))     fcst_horizon     <- 12
 if (!all(c("rent", "imp_xoil", "dom_xrent") %in% names(get0("arima_specs")))) {
-  arima_specs <- list(rent      = list(order = c(3, 1, 0)),
+  arima_specs <- list(rent      = list(order = c(3, 1, 0),
+                                       dummy = c(from = "2000-10-01", to = "2000-10-01")),
                       imp_xoil  = list(order = c(0, 1, 2),
-                                       dummy = c(from = "2009-01-01", to = "2016-10-01")),
-                      dom_xrent = list(order = c(1, 1, 1)),
+                                       dummy   = c(from = "2009-01-01", to = "2016-10-01"),
+                                       dummies = list(ls_2011q4 = c(from = "2011-10-01", to = "2011-10-01"))),
+                      dom_xrent = list(order = c(1, 1, 1),
+                                       dummy = c(from = "2023-01-01", to = "2023-01-01")),
                       headline  = list(order = c(0, 1, 1)))
 }
 
@@ -110,7 +113,9 @@ From script 03:
 - **Imported excl. oil, ARIMA(0,1,2) with a dummy for 2009Q1–2016Q4**: a significant second MA term (0.40). The dummy captures the strong-franc period: growth was 0.53 pp lower per quarter during these years (t = −3.3). Outside this period the drift is close to zero (0.03 % per quarter), which is the growth used in the forecast.
 - **Domestic excl. rents, ARIMA(1,1,1)**: ar1 = 0.83, ma1 = −0.45 and a significant drift of 0.15 % per quarter.
 
-No block shows autocorrelation left in the residuals (Ljung-Box p = 0.83, 0.20 and 0.19). Normality, however, is rejected for all three blocks (Jarque-Bera p ≤ 0.001). The non-normality comes from a few extreme quarters, the level shifts detected by X-13 (2000Q4 for rents, 2011Q4 for imported goods, 2023Q1 for domestic goods), which remain in the adjusted series.
+**Outlier dummies.** Without correction, normality of the residuals is rejected for the three blocks (Jarque-Bera p ≤ 0.001). In each block it comes from one extreme quarter: 2000Q4 for rents, 2011Q4 for imported goods, 2023Q1 for domestic goods. These are the quarters where X-13 detects a level shift, independently of our models. Following the lecture (section 2.2.4, irregular effects), each block includes an impulse dummy for that quarter: one quarter in growth, a permanent level shift in levels, zero in the forecast. In the recursive evaluation (06), a dummy enters only from origins after its date.
+
+With the dummies, the residuals pass both tests: Jarque-Bera p = 0.39 (rents), 0.43 (imported) and 0.12 (domestic), Ljung-Box p = 0.79, 0.05 and 0.21. Normality is no longer rejected, which justifies the Gaussian density forecast. For imported goods the Ljung-Box p-value is at the limit (0.052), but not below 5 %. The dummies hardly move the point forecast of headline inflation (at most 0.02 pp).
 
 # 3. Oil ECM
 
