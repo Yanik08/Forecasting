@@ -1,24 +1,18 @@
 # 01_load_data.R -----------------------------------------------------------
-# Downloads every raw data file into RAW_DATA/ and reads it into R.
+# Downloads every raw data file into data/raw/ and reads it into R.
 #
-# - A file is downloaded only if it is not in RAW_DATA/ yet, so a normal run
+# - A file is downloaded only if it is not in data/raw/ yet, so a normal run
 #   uses the committed snapshots and reproduces our results exactly.
-# - Set refresh_raw <- TRUE (in main.R) to replace all snapshots with the
+# - Set refresh_raw <- TRUE (in R/setup.R) to replace all snapshots with the
 #   latest releases; download_log.csv records when each file was fetched.
-# - Raw files are never edited. All cleaning happens in 02_clean_data.R.
-#
-# Packages: here, tidyverse, readxl, jsonlite, curl, eurostat, fredr
+# - Raw files are never edited. All cleaning happens in 02_dta_cleaning.qmd.
+# Download and reading helpers (raw(), download_raw(), read_snb(), ...) are
+# in R/functions_data.R.
 
-library(here)
-library(tidyverse)
-library(readxl)
-source(here("R", "functions.R"))
+# Packages, functions and settings (refresh_raw)
+source(here::here("R", "setup.R"))
 
-if (!exists("refresh_raw")) refresh_raw <- FALSE
-raw_dir <- here("RAW_DATA")
-dir.create(raw_dir, showWarnings = FALSE)
-raw <- function(file) file.path(raw_dir, file)
-needs_download <- function(file) refresh_raw || !file.exists(raw(file))
+dir.create(here("data", "raw"), recursive = TRUE, showWarnings = FALSE)
 
 
 # 1. Swiss CPI, detailed indices ------------------------------------------
@@ -110,40 +104,35 @@ policy_rates <- read_snb(raw(f_policy)) |>
 
 
 # 6. Brent crude oil price ------------------------------------------------
-# FRED, series MCOILBRENTEU, USD per barrel, monthly average, not seasonally
-# adjusted. Downloaded through the FRED API (fredr), which needs a free API
-# key saved as FRED_API_KEY in ~/.Renviron (see README). The key is only
-# needed to download: the committed snapshot can be read without it.
-f_brent <- "fred_brent_MCOILBRENTEU.csv"
+# U.S. Energy Information Administration (EIA), Europe Brent spot price FOB,
+# USD per barrel, monthly average, not seasonally adjusted (series RBRTE).
+# This is the source of FRED's series MCOILBRENTEU (same values). Excel file,
+# sheet "Data 1": 2 title rows, then the date (15th of each month) and the
+# price.
+f_brent <- "eia_brent_RBRTEm.xls"
 if (needs_download(f_brent)) {
-  fredr::fredr(series_id = "MCOILBRENTEU") |>
-    select(date, series_id, value) |>
-    write_csv(raw(f_brent))
-  log_download(raw(f_brent), "FRED MCOILBRENTEU",
-               "fredr::fredr(series_id = 'MCOILBRENTEU')")
+  download_raw("https://www.eia.gov/dnav/pet/hist_xls/RBRTEm.xls", raw(f_brent), "EIA RBRTE")
 }
 
-brent <- read_csv(raw(f_brent), show_col_types = FALSE) |>
-  select(date, brent_usd = value)
+brent <- read_excel(raw(f_brent), sheet = "Data 1", skip = 2) |>
+  set_names(c("date", "brent_usd")) |>
+  mutate(date = floor_date(as.Date(date), "month"))   # 15th -> 1st of the month
 
 
 # 7. Euro area HICP -------------------------------------------------------
 # Eurostat, prc_hicp_minr (HICP, ECOICOP ver. 2), euro area (EA, changing
 # composition), index 2025 = 100, not seasonally adjusted.
 # TOTAL = all items, TOT_X_NRG = all items excluding energy.
+# CSV file from the Eurostat API (SDMX-CSV): one row per month and series,
+# TIME_PERIOD = "2026-11", OBS_VALUE = index.
 f_hicp <- "eurostat_hicp_ea.csv"
 if (needs_download(f_hicp)) {
-  eurostat::get_eurostat("prc_hicp_minr", time_format = "date", cache = FALSE,
-                         filters = list(geo = "EA", unit = "I25",
-                                        coicop18 = c("TOTAL", "TOT_X_NRG"))) |>
-    write_csv(raw(f_hicp))
-  log_download(raw(f_hicp), "Eurostat prc_hicp_minr",
-               "eurostat::get_eurostat('prc_hicp_minr'), geo=EA, unit=I25")
+  download_raw(eurostat_url("prc_hicp_minr", "M.I25.TOTAL+TOT_X_NRG.EA"), raw(f_hicp),
+               "Eurostat prc_hicp_minr")
 }
 
 hicp_ea <- read_csv(raw(f_hicp), show_col_types = FALSE) |>
-  rename(any_of(c(date = "TIME_PERIOD", date = "time"))) |>
-  select(date, coicop18, index = values)
+  transmute(date = ym(TIME_PERIOD), coicop18, index = OBS_VALUE)
 
 
 # 8. Registered unemployed by canton --------------------------------------
@@ -165,19 +154,10 @@ unemployed <- read_csv(raw(f_unemp), show_col_types = FALSE,
 # Federal Office for Housing (BWO/OFL), hypothekarischer Referenzzinssatz
 # and average mortgage rate, published quarterly. No API: the table was
 # copied by hand from https://www.bwo.admin.ch/de/entwicklung-referenzzinssatz-und-durchschnittszinssatz
-# and is the only file in RAW_DATA/ that is not downloaded by this script.
+# and is the only file in data/raw/ that is not downloaded by this script.
 f_bwo <- "bwo_reference_rate.xlsx"
 if (!file.exists(raw(f_bwo))) {
-  stop(f_bwo, " is missing: it has no API and must be in RAW_DATA/ (see README).")
-}
-
-# Rates are mostly text like "1,25 %", but when the table was copied Excel
-# turned whole numbers like "2 %" into the number 0.02. Both become 1.25, 2, ...
-percent <- function(x) {
-  out <- parse_number(x, locale = locale(decimal_mark = ","))
-  plain <- !str_detect(x, "%")
-  out[plain] <- as.numeric(x[plain]) * 100
-  out
+  stop(f_bwo, " is missing: it has no API and must be in data/raw/ (see README).")
 }
 
 # Since Dec 2011 the reference rate is the average rate rounded to the
@@ -214,19 +194,15 @@ variable_mortgage <- read_snb(raw(f_mortgage)) |>
 # composition), goods (GD = all goods: food, energy and industrial goods),
 # index 2025 = 100, not seasonally adjusted, monthly since 2000.
 # Driver of imported goods excl. oil, converted into CHF with the exchange
-# rate of section 4 (02_dta_cleaning.qmd, external drivers).
+# rate of section 4 (02_dta_cleaning.R, external drivers).
 f_hicp_goods <- "eurostat_hicp_ea_goods.csv"
 if (needs_download(f_hicp_goods)) {
-  eurostat::get_eurostat("prc_hicp_minr", time_format = "date", cache = FALSE,
-                         filters = list(geo = "EA", unit = "I25", coicop18 = "GD")) |>
-    write_csv(raw(f_hicp_goods))
-  log_download(raw(f_hicp_goods), "Eurostat prc_hicp_minr",
-               "eurostat::get_eurostat('prc_hicp_minr'), geo=EA, unit=I25, coicop18=GD")
+  download_raw(eurostat_url("prc_hicp_minr", "M.I25.GD.EA"), raw(f_hicp_goods),
+               "Eurostat prc_hicp_minr")
 }
 
 hicp_ea_goods <- read_csv(raw(f_hicp_goods), show_col_types = FALSE) |>
-  rename(any_of(c(date = "TIME_PERIOD", date = "time"))) |>
-  select(date, index = values) |>
+  transmute(date = ym(TIME_PERIOD), index = OBS_VALUE) |>
   filter(!is.na(index))                  # the index starts in 2000
 
 

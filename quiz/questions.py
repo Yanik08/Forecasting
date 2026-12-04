@@ -1,0 +1,742 @@
+# Questions of the code quiz. One Q() per question:
+#   Q(section, file, start, end, plus, title, question_html, answer_html)
+# The code excerpt runs from the first line of `file` containing `start` to
+# the first line from there containing `end`, plus `plus` lines (file = None:
+# no excerpt). Formulas: \( ... \) inline, \[ ... \] on their own line.
+
+QS = []
+
+
+def Q(sec, file, start, end, plus, title, q, a):
+    QS.append(dict(sec=sec, file=file, start=start, end=end, plus=plus, title=title, q=q, a=a))
+
+
+# ---------------------------------------------------------------------------
+S = "1. main.R and setup.R"
+
+Q(S, "main.R", 'source(here::here("R", "setup.R"))', 'run_notebook("06', 0,
+  "How main.R runs the project",
+  r"""<p>What does <code>main.R</code> do, line by line? What does <code>run_notebook()</code> do with a <code>.qmd</code> file, and why is <code>run_cleaning</code> set to <code>FALSE</code>?</p>""",
+  r"""<p>It loads <code>R/setup.R</code> (packages, functions, settings), then runs the notebooks 03 to 06 in order.</p>
+<p><code>run_notebook()</code> uses <code>knitr::purl()</code> to extract the R code chunks of the Quarto notebook into a temporary <code>.R</code> file, and then <code>source()</code>s that file. So the notebooks are run as plain R code, without rendering HTML.</p>
+<p><code>run_cleaning = FALSE</code>: the cleaned data in <code>data/processed/</code> are part of the project, so 03–06 can reproduce our results without downloading and cleaning again. With <code>TRUE</code>, 02 runs first, and 02 itself sources 01 (download and reading of the raw files).</p>
+<p>The order matters only once: 06 reads <code>output/eval_absolute.csv</code>, written by 05 (variance of the out-of-sample errors used for the density forecast).</p>""")
+
+Q(S, "R/setup.R", "packages <- c(", 'here::i_am("R/setup.R")', 0,
+  "Packages and here::i_am()",
+  r"""<p>Why do we check the packages with <code>requireNamespace()</code> before calling <code>library()</code>? Why are <code>seasonal</code>, <code>curl</code>, <code>jsonlite</code> and <code>knitr</code> not loaded with <code>library()</code>? What does <code>here::i_am()</code> do?</p>""",
+  r"""<p><code>requireNamespace(..., quietly = TRUE)</code> returns <code>TRUE/FALSE</code> without loading the package. We collect the missing ones and stop with one clear message ("Please install the missing packages: ..."), instead of failing in the middle of a script with a cryptic error.</p>
+<p>The four other packages are only used in a few places, so we call them with <code>::</code> (e.g. <code>seasonal::seas()</code>, <code>knitr::purl()</code>). This makes it visible in the code which package a function comes from, and avoids name conflicts.</p>
+<p><code>here::i_am("R/setup.R")</code> declares where this file sits in the project, so that <code>here()</code> always builds paths from the project root (the folder with <code>Forecasting.Rproj</code>), whatever the working directory is (e.g. when a notebook is rendered from <code>scripts/</code>).</p>""")
+
+Q(S, "R/setup.R", "refresh_raw <- FALSE", "fcst_horizon", 0,
+  "The main settings",
+  r"""<p>Explain each setting. Why does estimation start in 2000? Why does the evaluation start in 2012Q4? Which quarters does the horizon of 12 cover?</p>""",
+  r"""<ul>
+<li><code>refresh_raw</code>: <code>FALSE</code> uses the raw files already in <code>data/raw/</code>; <code>TRUE</code> downloads the latest release of every series when 01 runs.</li>
+<li><code>block_names</code>: the four blocks, always in this order (oil, rents, imported excl. oil, domestic excl. rents).</li>
+<li><code>start_estimation = 2000Q1</code>: inflation in the early 1990s was four to five times higher in every block (03, section 2), the euro-area drivers only exist from about 2000, and sale prices (seasonal pattern of imported goods) are recorded by the BFS only since 2000.</li>
+<li><code>first_origin = 2012Q4</code>: the first forecast origin of the recursive evaluation. It leaves about 12 years (51 quarters) for the first estimation and still gives 55 origins up to 2026Q2.</li>
+<li><code>fcst_horizon = 12</code> quarters: from the last observation 2026Q3, the forecast covers 2026Q4 to 2029Q3, as required by the project.</li>
+</ul>""")
+
+Q(S, "R/setup.R", "arima_specs <- list(", "headline_ar1", 1,
+  "Reading arima_specs",
+  r"""<p>Read this list. For each of the three blocks, say which model is estimated, which dummies and which driver enter, and what <code>driver_lags</code>, <code>driver_sum</code> and <code>driver_path</code> mean. What are <code>headline</code> and <code>headline_ar1</code> used for?</p>""",
+  r"""<ul>
+<li><b>Rents</b>: ARIMA(3,1,0) with drift; impulse dummy 2000Q4; driver = mortgage rate, its changes lagged 1 and 2 quarters (<code>driver_lags = 2</code>, two coefficients); path "level" (held at its last value, 1.25 %).</li>
+<li><b>Imported excl. oil</b>: ARIMA(2,1,0) with drift; period dummy 2009Q1–2016Q4 (strong franc) and impulse dummy 2011Q4; driver = euro-area goods prices in CHF, change lagged one quarter; path "mean".</li>
+<li><b>Domestic excl. rents</b>: ARIMA(1,1,0) with drift; impulse dummy 2023Q1; driver = euro-area HICP with <code>driver_sum = 4</code>: one coefficient on the change of the HICP over the four previous quarters (last quarter's y-y euro-area inflation); path "mean".</li>
+</ul>
+<p><code>driver_path = "mean"</code>: in the forecast the driver grows at its average quarterly change since 2000. Used for price indices: holding their level constant would mean zero foreign inflation over three years.</p>
+<p><code>headline</code> (ARIMA(0,1,1), lowest BIC on headline CPI) and <code>headline_ar1</code> (AR(1) on quarterly headline inflation) are the two model-based benchmarks of the evaluation in 05. Oil is not in this list: it is an ECM (<code>fit_ecm()</code>).</p>""")
+
+Q(S, "R/setup.R", "rent      = list(order   = c(3, 1, 0)", 'driver  = "mortgage_rate", driver_lags = 2)', 0,
+  "Write the rent equation",
+  r"""<p>Write down the full equation that is estimated for rents, with every term. \(y_t\) = 100 × log of the seasonally adjusted rent index, \(m_t\) = mortgage rate.</p>""",
+  r"""<p>With \(\Delta y_t = y_t - y_{t-1}\) (quarterly rent inflation in %):</p>
+\[\Delta y_t = \mu + \delta\, D_t^{2000Q4} + b_1 \Delta m_{t-1} + b_2 \Delta m_{t-2} + x_t\]
+\[x_t = a_1 x_{t-1} + a_2 x_{t-2} + a_3 x_{t-3} + \varepsilon_t\]
+<p>\(\mu\) = drift (mean growth at a constant mortgage rate, 0.39 % per quarter), \(D_t\) = 1 in 2000Q4 only, \(b_1, b_2\) = effect of the mortgage rate (0.97 and 0.72), \(a_1..a_3\) = AR(3) coefficients (0.84, −0.67, 0.50), \(\varepsilon_t\) white noise. In the forecast \(D = 0\) and \(\Delta m = 0\) once the observed lags run out (rate held at 1.25 %).</p>""")
+
+Q(S, "R/setup.R", "dom_xrent = list(order   = c(1, 1, 0)", 'driver_sum = 4, driver_path = "mean")', 0,
+  "Write the domestic-goods equation",
+  r"""<p>Write the equation for domestic goods excl. rents. What does <code>driver_sum = 4</code> mean in terms of the euro-area HICP \(h_t\)? Why use one coefficient on a 4-quarter change rather than 4 lags?</p>""",
+  r"""\[\Delta y_t = \mu + \delta D_t^{2023Q1} + b\,(h_{t-1} - h_{t-5}) + x_t, \qquad x_t = a_1 x_{t-1} + \varepsilon_t\]
+<p>\(h_{t-1} - h_{t-5}\) is the year-on-year euro-area inflation of the previous quarter (in %, since \(h = 100\log\)). In the code the regressor is the sum of the lagged levels \(h_{t-1}+\dots+h_{t-4}\); after differencing by <code>arima()</code> it becomes exactly \(h_{t-1}-h_{t-5}\).</p>
+<p>Why: one parameter instead of four (BIC prefers it), and the y-y change has no seasonality, so the HICP can be used without seasonal adjustment. Estimate: \(b = 0.055\) per quarter, about 0.2 pp per year for 1 pp of euro-area inflation.</p>""")
+
+Q(S, "R/setup.R", "# Oil scenario", "oil_shock_size", 0,
+  "Oil scenario settings",
+  r"""<p>Where are these two settings used, and what would you change to simulate a 30 % fall of Brent from 2028Q1?</p>""",
+  r"""<p>They are used in 06, section 3: the Brent path is the random walk (last value held) plus a permanent jump of <code>log100(1 + oil_shock_size/100)</code> from <code>oil_shock_date</code>. The ECM is re-run with this path, and the headline aggregation is redone with the other blocks unchanged.</p>
+<p>For −30 % from 2028Q1: <code>oil_shock_date &lt;- as.Date("2028-01-01")</code> and <code>oil_shock_size &lt;- -30</code>. Only <code>R/setup.R</code> changes; the fan chart subtitle is built from these two values.</p>""")
+
+Q(S, None, "", "", 0,
+  "Running scripts on their own",
+  r"""<p>A teammate opens <code>06_forecasting.qmd</code> in a fresh R session and runs it alone. Does it work? What does it need from the other scripts?</p>""",
+  r"""<p>Yes: every script starts with <code>source(here::here("R", "setup.R"))</code>, which loads the packages, functions and settings, and reads its data from files (<code>data/processed/</code>). 06 also reads <code>output/eval_absolute.csv</code>, written by 05, for the variances of the forecast errors. As this file is in the project, 06 runs alone; but if the models change, 05 must be re-run before 06, otherwise the density uses old errors.</p>""")
+
+
+# ---------------------------------------------------------------------------
+S = "2. Raw data (01_load_data.R)"
+
+Q(S, "R/functions_data.R", "raw <- function(file)", "needs_download <-", 0,
+  "When is a file downloaded?",
+  r"""<p>What do <code>raw()</code> and <code>needs_download()</code> return? Why do we not download every file on every run?</p>""",
+  r"""<p><code>raw(file)</code> returns the path <code>data/raw/file</code>. <code>needs_download(file)</code> is <code>TRUE</code> if the file is not there yet, or if <code>refresh_raw = TRUE</code>.</p>
+<p>Reproducibility: a normal run uses the snapshots in <code>data/raw/</code>, so everyone gets exactly our results even after the BFS or SECO publish revised data. Updating is a deliberate choice (<code>refresh_raw = TRUE</code>), and <code>download_log.csv</code> records the date of each file.</p>""")
+
+Q(S, "R/functions_data.R", "download_raw <- function", "log_download(dest, source, url)", 1,
+  "download_raw()",
+  r"""<p>Walk through <code>download_raw()</code>. Why the browser user agent and HTTP/1.1? What happens if a download fails?</p>""",
+  r"""<p>It creates a curl handle and downloads <code>url</code> to <code>dest</code> exactly as the source serves it (raw files are never edited). Some servers (SECO) refuse requests that do not look like a browser, and some break over HTTP/2, so we send <code>useragent = "Mozilla/5.0"</code> and force HTTP/1.1 (<code>http_version = 2</code> is curl's code for 1.1). <code>failonerror = TRUE</code> turns HTTP errors (404, 403) into R errors.</p>
+<p>The download is wrapped in <code>tryCatch()</code>: on error the message is printed, the partial file is deleted with <code>unlink()</code> (never keep a broken file) and the script stops with the file name and URL. On success <code>log_download()</code> writes file, source, URL and date into <code>download_log.csv</code>.</p>""")
+
+Q(S, "R/functions_data.R", "bfs_latest <- function", 'rel == "master"', 1,
+  "Latest BFS release",
+  r"""<p>Why can we not hard-code the download link of the BFS CPI file? How does <code>bfs_latest()</code> find the newest release?</p>""",
+  r"""<p>Each BFS release gets a new asset id, so the download link changes every month; only the BFS number (e.g. <code>su-d-05.02.66</code>) stays the same. <code>bfs_latest()</code> asks the BFS DAM API for all assets with this number, takes the one with the largest <code>damId</code> (the newest release) and returns its "master" link, i.e. the file itself.</p>""")
+
+Q(S, "scripts/01_load_data.R", "cpi_index <- read_excel", "coicop = str_remove", 0,
+  "Reading the CPI file",
+  r"""<p>Explain each step of this pipeline. What are the columns matching <code>^[0-9]{5}$</code>, and why <code>distinct(Code)</code>?</p>""",
+  r"""<ul>
+<li><code>skip = 3</code>: the header is in row 4; <code>"..."</code> (not yet available) is read as <code>NA</code>.</li>
+<li><code>filter(!is.na(PosNo))</code> drops the footnotes under the table.</li>
+<li><code>distinct(Code)</code>: the total and the main groups appear twice (again above the special aggregates); we keep one row per code.</li>
+<li>We keep code, position, level, COICOP, item name and the monthly columns. Their headers are Excel date numbers with five digits (e.g. 30286 = 1982-12-01), hence the regex.</li>
+<li><code>as.numeric</code> because footnote text made some columns character; <code>pivot_longer</code> gives one row per item and month; <code>excel_date()</code> converts the header to a date.</li>
+</ul>""")
+
+Q(S, "R/functions_data.R", "excel_date <- function", "excel_date <- function", 0,
+  "excel_date()",
+  r"""<p>Why the origin 1899-12-30?</p>""",
+  r"""<p>Excel stores a date as the number of days since 1899-12-30 (Excel's day 1 is 1900-01-01, and Excel wrongly counts 29 Feb 1900, which is why the origin is the 30th and not the 31st). <code>as.Date(30286, origin = "1899-12-30")</code> gives 1982-12-01.</p>""")
+
+Q(S, "scripts/01_load_data.R", "f_brent <- ", "floor_date(as.Date(date)", 0,
+  "Brent from the EIA",
+  r"""<p>Where does the Brent price come from, and why is the date changed with <code>floor_date()</code>?</p>""",
+  r"""<p>From the U.S. Energy Information Administration (series RBRTE, Europe Brent spot price FOB, USD per barrel, monthly average), the original source of FRED's series MCOILBRENTEU, with the same values. The Excel sheet "Data 1" has two title rows (<code>skip = 2</code>).</p>
+<p>The EIA dates each month on the 15th; all our other monthly series are dated on the 1st. <code>floor_date(..., "month")</code> sets the date to the 1st, so the joins by date with the exchange rate and the CPI work.</p>""")
+
+Q(S, "R/functions_data.R", "eurostat_url <- function", "compressed=false", 1,
+  "Eurostat API key",
+  r"""<p>Decode the key <code>"M.I25.TOTAL+TOT_X_NRG.EA"</code> used for <code>prc_hicp_minr</code>.</p>""",
+  r"""<p>One value per dimension, separated by dots: <code>M</code> = monthly, <code>I25</code> = index 2025 = 100, <code>TOTAL+TOT_X_NRG</code> = two series (all items, and all items excluding energy; "+" means "or"), <code>EA</code> = euro area (changing composition). The API returns an SDMX-CSV file with one row per month and series (<code>TIME_PERIOD</code>, <code>OBS_VALUE</code>), read with <code>ym()</code> into dates. The goods index uses <code>M.I25.GD.EA</code> (GD = all goods).</p>""")
+
+Q(S, "scripts/01_load_data.R", "f_bwo <- ", "arrange(valid_from)", 0,
+  "The hand-copied BWO file",
+  r"""<p>Why does the script stop if the BWO file is missing instead of downloading it? What does <code>percent()</code> fix?</p>""",
+  r"""<p>The Federal Office for Housing publishes the mortgage reference rate only as a table on its web page, with no API or file. We copied it by hand into <code>bwo_reference_rate.xlsx</code>; it is the only raw file not downloaded by the script, so if it is missing the script cannot recreate it and stops with a clear message (see README).</p>
+<p><code>percent()</code>: the rates are text like "1,25 %", but when the table was pasted Excel turned whole numbers like "2 %" into the number 0.02. <code>percent()</code> parses the text with a decimal comma, and multiplies the plain numbers by 100, so both become 1.25, 2, ...</p>""")
+
+Q(S, "scripts/01_load_data.R", "# 10. Variable mortgage rate", "variable_mortgage_rate = Value", 0,
+  "Why a second mortgage rate?",
+  r"""<p>Why do we load the SNB variable mortgage rate in addition to the BWO reference rate?</p>""",
+  r"""<p>The federal reference rate exists only since September 2008. Before, rent adjustments were legally tied to the variable mortgage rate of the leading local bank. Our sample starts in 2000, so we need a rate for 2000–2008: we use the SNB average variable mortgage rate up to 2008Q3 and the reference rate from 2008Q4 (spliced in 02).</p>""")
+
+
+# ---------------------------------------------------------------------------
+S = "3. Cleaning (02_dta_cleaning.qmd)"
+
+Q(S, "scripts/02_dta_cleaning.qmd", "cpi_index_clean <- cpi_index %>%", "arrange(date)", 0,
+  "The five CPI series",
+  r"""<p>Which five series do we keep and why? Which two blocks are not published by the BFS?</p>""",
+  r"""<p>Headline (100_100), petroleum products (112_101), housing rental (113_101), domestic products (1819_118) and imported products (1819_119), one column each (<code>pivot_wider</code>).</p>
+<p>Our blocks are oil products, rents, imported excl. oil and domestic excl. rents. The BFS does not publish the last two, so we build them: imported minus oil, domestic minus rents, assuming all oil products are imported and all rents domestic.</p>""")
+
+Q(S, "scripts/02_dta_cleaning.qmd", "# Check: no missing values, no duplicated or missing months", "missing_months", 0,
+  "The completeness check",
+  r"""<p>How does this check find missing months?</p>""",
+  r"""<p><code>seq(min(date), max(date), by = "month")</code> lists every month between the first and the last date; its length minus the number of rows <code>n()</code> is the number of missing months. <code>duplicated(date)</code> counts repeated months and <code>is.na(across(-date))</code> counts missing values in all other columns. All three must be 0. The same check is repeated for every series.</p>""")
+
+Q(S, "scripts/02_dta_cleaning.qmd", "policy_rate_clean <- policy_rates %>%", "select(date, policy_rate, source)", 0,
+  "Policy rate, GDP, unemployment",
+  r"""<p>What does <code>coalesce(LZ, (UG0 + OG0) / 2)</code> do? Do our final models use the policy rate, GDP or unemployment?</p>""",
+  r"""<p>Until May 2019 the SNB set a target range for the 3-month Libor (UG0, OG0), since June 2019 the SNB policy rate (LZ). <code>coalesce</code> takes LZ where it exists, otherwise the midpoint of the range; the two do not overlap and there is no jump at the switch (−0.75 % in May and June 2019).</p>
+<p>No: the policy rate, GDP and unemployment are cleaned as candidate drivers but not used in the final models. Each block got the driver with the clearest economic link (mortgage rate for rents, euro-area prices for goods), and these were selected by BIC. Be ready to say this openly.</p>""")
+
+Q(S, "scripts/02_dta_cleaning.qmd", "brent_chf <- brent_clean %>%", "arrange(date)", 0,
+  "Brent in CHF",
+  r"""<p>Why <code>inner_join</code>? Is Brent in CHF used in the oil model?</p>""",
+  r"""<p><code>inner_join</code> keeps only months that exist in both series: CHF/USD starts in August 1987, so the first Brent months (May–July 1987) are dropped. Brent in CHF = USD per barrel × CHF per USD.</p>
+<p>It is not used in the ECM: in 03 we test whether Brent and the USD rate have the same long-run effect (then only Brent in CHF would matter). Equal elasticities are rejected (t = 3.88), so the ECM uses Brent in USD and CHF/USD separately. Brent in CHF only appears in the unit-root table.</p>""")
+
+Q(S, "scripts/02_dta_cleaning.qmd", "cpi_weights_clean <- bind_rows(", "select(year, w_rent, w_oil, w_domestic, w_imported)", 0,
+  "Block weights by year",
+  r"""<p>Why two joins with <code>block_items</code>? What do <code>complete()</code> and <code>fill()</code> do here?</p>""",
+  r"""<p>Baskets before 2015 have no codes, only position numbers that differ by basket, so they are matched on (basket, pos_no); from 2015 on (basket, code). Rent = housing rental, oil = heating oil + fuel. The weights of the items of a block are summed by year.</p>
+<p><code>complete(year = 1982:2026)</code> adds the missing years; <code>fill()</code> carries the rent and oil weights forward, because before 2000 a basket weight stays valid until the next basket. Domestic and imported weights are only in this file from 2016 (recovered below for earlier years).</p>""")
+
+Q(S, "scripts/02_dta_cleaning.qmd", "december <- cpi_index_clean %>%", "summarise(w_imported_rec", 0,
+  "Recovering the imported weight",
+  r"""<p>Derive the regression used to recover the imported weight before 2016. Why no constant? How do we know it works?</p>""",
+  r"""<p>With each index divided by its value in the previous December (ratio \(r\)), the CPI is \(r_{tot} = w\, r_{imp} + (1-w)\, r_{dom}\) with \(w\) = imported share. Subtract \(r_{dom}\):</p>
+\[r_{tot} - r_{dom} = w\,(r_{imp} - r_{dom}) \quad\Longrightarrow\quad y = w\,x\]
+<p>One unknown \(w\) per year, estimated by least squares on the 12 months without constant (the true relation has none): \(\hat w = \sum xy / \sum x^2\), times 100 for %. Check: for 2016+ where the BFS publishes the weights, the recovered ones differ by less than 0.04 pp (rounding of the published indices), so the method is exact.</p>""")
+
+Q(S, "scripts/02_dta_cleaning.qmd", "cpi_blocks <- cpi_index_clean %>%", "r_dom_xrent = (w_domestic", 0,
+  "Building imported excl. oil",
+  r"""<p>Derive the formula of <code>r_imp_xoil</code>. Why must we work with ratios to the previous December rather than with the index levels?</p>""",
+  r"""<p>The CPI is a chain index: the BFS re-weights every December, and within a year the aggregate ratio is the weighted mean of the component ratios. Imported = oil + imported excl. oil:</p>
+\[w_{imp}\, r_{imp} = w_{oil}\, r_{oil} + (w_{imp} - w_{oil})\, r_{imp\_xoil} \;\Rightarrow\; r_{imp\_xoil} = \frac{w_{imp} r_{imp} - w_{oil} r_{oil}}{w_{imp} - w_{oil}}\]
+<p>Same for domestic minus rents. This holds for ratios within a year with that year's weights, not for index levels across years, because the weights change each December. The years are then chained back together.</p>""")
+
+Q(S, "scripts/02_dta_cleaning.qmd", "links <- cpi_blocks %>%", "select(date, cpi_total, cpi_oil", 0,
+  "Chaining the years",
+  r"""<p>Explain <code>lag(cumprod(dec_imp), default = 1)</code> and the rebasing step.</p>""",
+  r"""<p><code>dec_imp</code> is the December ratio of each year (December over previous December). The level of the index in year \(Y\) is the product of all previous December ratios times the ratio within year \(Y\). <code>cumprod</code> gives the product up to and including year \(Y\); <code>lag(..., default = 1)</code> shifts it by one year so that the link of year \(Y\) uses only the previous years (1 for the first year). Then index = 100 × link × ratio.</p>
+<p>Rebasing: we divide by the value of December 2025 and multiply by 100, so the two built blocks have the same base as the published BFS indices (Dec 2025 = 100).</p>""")
+
+Q(S, "scripts/02_dta_cleaning.qmd", "quarterly_data <- monthly %>%", "select(date = quarter", 0,
+  "Monthly to quarterly",
+  r"""<p>How is a quarterly value computed, and why the filter on <code>n_months == 3</code>?</p>""",
+  r"""<p>Quarterly value = average of the three months (standard for price indices; <code>floor_date(date, "quarter")</code> dates the quarter by its first month). A quarter is kept only if all three months exist, so the last, incomplete quarter is not averaged over one or two months (which would bias it, e.g. with the seasonal pattern).</p>""")
+
+Q(S, "scripts/02_dta_cleaning.qmd", "reference_monthly <- tibble", "mutate(mortgage_rate = if_else", 0,
+  "Splicing the mortgage rate",
+  r"""<p>How is the monthly reference rate built from the announcements? Why is the splice at 2008Q4 not a problem for the model?</p>""",
+  r"""<p>For each month from October 2008, <code>tail(reference_rate[valid_from &lt;= d], 1)</code> takes the last announced rate valid on the first day of that month (a step series). Both series are averaged by quarter (<code>to_quarterly()</code>), then the variable rate is used up to 2008Q3 and the reference rate from 2008Q4.</p>
+<p>At the splice the two are close (about 3.3–3.5 %), and the model uses the quarterly change of the rate, so a small level difference does not matter. Both rates play the same legal role for rents (Art. 13 VMWG: +0.25 pp allows up to +3 % rent).</p>""")
+
+Q(S, "scripts/02_dta_cleaning.qmd", "goods_q <- hicp_ea_goods %>%", "transmute(date, ea_goods_chf = goods_sa + eurchf)", 0,
+  "Euro-area goods prices in CHF",
+  r"""<p>Explain the three steps: X-13, the backcast of 1999Q4, and <code>goods_sa + eurchf</code>.</p>""",
+  r"""<ul>
+<li>The goods HICP is seasonal (sales), and it enters the model as a one-quarter change, so we adjust it with X-13 (log transformation, <code>final()</code> = adjusted series).</li>
+<li>It starts in 2000Q1, but the model uses the lagged level, so 2000Q1 needs a value for 1999Q4. We backcast that single quarter with the change of the all-items HICP between 1999Q4 and 2000Q1.</li>
+<li>Price in CHF = price in EUR × CHF per EUR. In logs a product is a sum: \(100\log(P\cdot S) = 100\log P + 100\log S\).</li>
+</ul>""")
+
+Q(S, "scripts/02_dta_cleaning.qmd", "hicp_ea_q <- hicp_ea %>%", "transmute(date, hicp_ea = 100 * log(value))", 0,
+  "Euro-area HICP not adjusted",
+  r"""<p>The euro-area HICP is strongly seasonal. Why do we not seasonally adjust it, while we do adjust the goods HICP?</p>""",
+  r"""<p>For domestic goods the HICP enters as its change over four quarters (<code>driver_sum = 4</code>), i.e. a year-on-year change, in which the seasonal pattern cancels (same quarter compared with the same quarter). The goods HICP enters as a one-quarter change (<code>lag1</code>), where seasonality would remain, so it must be adjusted.</p>""")
+
+Q(S, "scripts/02_dta_cleaning.qmd", "drivers <- mortgage_rate %>%", "write_csv(drivers", 0,
+  "Saving the drivers",
+  r"""<p>Why <code>full_join</code> rather than <code>inner_join</code> here?</p>""",
+  r"""<p>The three drivers start at different dates (the mortgage rate in 1980, the HICP in 1996, goods prices in 1999Q4). <code>full_join</code> keeps every quarter of every series, so no driver loses its early observations, which are needed to compute the lags at the start of the estimation sample. Missing values only appear before 2000, outside the estimation sample.</p>""")
+
+
+# ---------------------------------------------------------------------------
+S = "4. Data for the models (functions_data.R)"
+
+Q(S, "R/functions_data.R", "Notation: y = 100 * log(index)", "(log approximation)", 0,
+  "Why 100 × log?",
+  r"""<p>Why do we model \(y = 100\log(\text{index})\)? What is \(y_t - y_{t-4}\)?</p>""",
+  r"""<p>\(\Delta y_t = 100(\log P_t - \log P_{t-1}) \approx\) quarterly inflation in %, and \(y_t - y_{t-4} \approx\) year-on-year inflation in % (our target). Logs also turn the multiplicative growth of prices into additive changes, make the variance more stable over time, and let ARIMA(p,1,q) on \(y\) be an ARMA model of inflation. The approximation error is small for usual inflation rates (exact: \(e^{x/100}-1\)).</p>""")
+
+Q(S, "R/functions_data.R", "load_quarterly <- function(start)", 'data <- read_csv(here("data", "processed", "quarterly_data.csv")', 0,
+  "Lags before cutting the sample",
+  r"""<p>Why are the lagged levels <code>x_l1</code> ... <code>x_l4</code> of the drivers computed before the sample is cut to <code>start</code>?</p>""",
+  r"""<p>The first quarter of the sample (2000Q1) needs \(x_{1999Q4}, x_{1999Q3}, \dots\) as regressors. If we cut first and lagged afterwards, these lags would be <code>NA</code> and we would lose the first quarters of the estimation sample. Computed on the full series, they are filled from the data before 2000. (This is also why the goods index needs its backcast 1999Q4 value.)</p>""")
+
+Q(S, "R/functions_data.R", 'data <- read_csv(here("data", "processed", "quarterly_data.csv")', "pi_cpi      = y_cpi", 1,
+  "Block weights and log variables",
+  r"""<p>How are the weights of the two built blocks obtained? What is <code>pi_cpi</code>?</p>""",
+  r"""<p>Weights are joined by year. Imported excl. oil = imported − oil, domestic excl. rents = domestic − rents (all oil imported, all rents domestic). The four block weights add up to 100.</p>
+<p><code>pi_cpi = y_cpi - lag(y_cpi, 4)</code> is observed headline year-on-year inflation in %, our target variable. The <code>y_...</code> columns are 100 × log of each index, Brent and CHF/USD.</p>""")
+
+Q(S, "R/functions_data.R", "latest_weights <- function", "w_dom_xrent)", 1,
+  "Weights over the horizon",
+  r"""<p>Which weights are used for the forecast, and what assumption does this make?</p>""",
+  r"""<p>The weights of the last observed year (2026): domestic excl. rents 59 %, imported excl. oil 20 %, rents 19 %, oil 2 %. They are held fixed over the whole horizon (a random walk on the weights, doc eq. 25): the best guess for next year's basket is this year's basket. In reality the BFS re-weights every December, but the weights change slowly.</p>""")
+
+
+# ---------------------------------------------------------------------------
+S = "5. Descriptive analysis and seasonality (03)"
+
+Q(S, "scripts/03_descriptive_analysis.qmd", "inflation <- quarterly %>%", "mutate(series = factor", 0,
+  "q-o-q and y-o-y in long format",
+  r"""<p>What does this pipeline produce, and why <code>group_by(series)</code> before computing the lags?</p>""",
+  r"""<p>One row per quarter and series (headline and four blocks), with the log level, the quarterly change <code>qoq</code> and the change over four quarters <code>yoy</code>, both in %. <code>group_by(series)</code> makes <code>lag()</code> work within each series; without it, the first rows of one series would take the last values of the previous series. The factor fixes the order of the panels in the plots.</p>""")
+
+Q(S, "scripts/03_descriptive_analysis.qmd", "# Quarterly inflation (q-o-q, in %), whole sample from 2000", "as.data.frame()          # data.frame shows all columns", 0,
+  "What the statistics told us",
+  r"""<p>Which modelling decisions come from these two tables?</p>""",
+  r"""<ul>
+<li>The blocks behave very differently (oil's sd is 23 times that of rents): this supports modelling them separately (bottom-up).</li>
+<li>Imported excl. oil has a negative mean (−0.12 % per quarter), coming from the strong-franc years 2009–2016 (−1.8 % y/y). A drift estimated from 2000 would extrapolate this deflation, so we add a strong-franc dummy and the drift measures growth outside that period.</li>
+<li>Its q-o-q sd (1.89) is large while its y/y inflation is smooth: the volatility is seasonal (sales), which we test next.</li>
+<li>Inflation in 1988–1993 was four to five times higher: the estimation sample starts in 2000.</li>
+</ul>""")
+
+Q(S, "scripts/03_descriptive_analysis.qmd", "# Correlation of the quarterly changes, from 2000", "round(2)", 0,
+  "Oil and its drivers",
+  r"""<p>What are the correlations, and why do we still keep the exchange rate in the oil model although its correlation with oil products is only 0.09?</p>""",
+  r"""<p>Oil products vs Brent 0.78, vs CHF/USD 0.09, Brent vs CHF/USD −0.22 (when the dollar weakens, oil priced in dollars tends to rise). Quarterly changes of the exchange rate are small compared with Brent, so they hardly show in the correlation of changes. But for the level, a weaker franc raises the CHF price of oil: in the long-run relation the USD coefficient is 0.60 and significant, and the cointegration test needs both variables.</p>""")
+
+Q(S, "R/functions_seasonal.R", "seasonal_test <- function", "r2      =", 1,
+  "The seasonality F-test",
+  r"""<p>What regression is estimated, what is H0, and what are the degrees of freedom of the F statistic?</p>""",
+  r"""<p>\(\pi^{qoq}_t = c + \gamma_2 Q2_t + \gamma_3 Q3_t + \gamma_4 Q4_t + u_t\) (<code>factor(quarter(date))</code> creates three dummies, Q1 is the reference). H0: \(\gamma_2=\gamma_3=\gamma_4=0\), all quarters have the same mean inflation. F with 3 and \(n-4\) degrees of freedom, from <code>summary(fit)$fstatistic</code>; the p-value with <code>pf(..., lower.tail = FALSE)</code>. \(R^2\) = share of q-o-q inflation explained by the quarter.</p>""")
+
+Q(S, "scripts/03_descriptive_analysis.qmd", "tests <- tibble()", "as.data.frame(tests)", 0,
+  "Why test on two halves?",
+  r"""<p>Why do we run the test on 2000–2012 and 2013–2026 separately, and what did we conclude for the choice of the adjustment method?</p>""",
+  r"""<p>To see whether the seasonal pattern is stable. For imported goods it weakens strongly (Q3 from −2.64 to −1.13, Q4 from +1.84 to +0.23), as sales lose importance. Fixed quarter dummies would assume a constant pattern, so we use X-13ARIMA-SEATS, which lets the seasonal component evolve over time. Results: imported (R² 0.67) and domestic (0.44) seasonal; rents never (p = 0.59); oil only weakly on the full sample (p = 0.01).</p>""")
+
+Q(S, "R/functions_seasonal.R", "x13_adjust <- function", "list(model = m", 1,
+  "x13_adjust()",
+  r"""<p>Explain the options of <code>seas()</code>, what <code>s10</code> is, and how <code>sa</code> and <code>sf_fc</code> are computed. What happens for rents?</p>""",
+  r"""<ul>
+<li><code>transform.function = "log"</code>: multiplicative decomposition, consistent with modelling logs. Other defaults kept: automatic ARIMA, automatic outlier detection, SEATS.</li>
+<li><code>seats.appendfcst = "yes"</code> and <code>forecast.maxlead = h</code>: X-13 also forecasts the seasonal factors \(h\) quarters ahead; <code>seats.save = "s10"</code> returns them (factors around 1, e.g. 1.01).</li>
+<li>\(sf = 100\log(s10)\) puts the factors on our scale; \(sa = 100\log(\text{index}) - sf\) for the sample, \(sf\_fc\) = the next \(h\) values.</li>
+<li>Rents: X-13 finds no seasonality, <code>s10</code> is <code>NULL</code>, so \(sf = 0\) and \(sa = y\).</li>
+</ul>""")
+
+Q(S, "scripts/03_descriptive_analysis.qmd", "x13_summary <- tibble()", "as.data.frame(x13_summary)", 0,
+  "QS test and X-13 outliers",
+  r"""<p>What is the QS test and what should we see before and after adjustment? Which outliers does X-13 find, and what do we do with them?</p>""",
+  r"""<p>QS: H0 = no seasonality (based on autocorrelations at seasonal lags). Before adjustment it should reject for seasonal series (imported and domestic p = 0.000), after adjustment it should not (p = 0.063 and 0.936).</p>
+<p>X-13 finds three level shifts (LS): 2000Q4 rents, 2011Q4 imported goods (franc peak), 2023Q1 domestic goods (electricity tariffs). A level shift is part of the trend, so it stays in the adjusted series; we model it with an impulse dummy in growth in each ARIMA (section 5).</p>""")
+
+
+# ---------------------------------------------------------------------------
+S = "6. Stationarity and cointegration (03)"
+
+Q(S, "scripts/03_descriptive_analysis.qmd", "unit_roots <- tibble()", "kpss_diff  = kpss_d@teststat", 1,
+  "ADF and KPSS",
+  r"""<p>Why <code>type = "trend"</code> in levels and <code>"drift"</code> in differences? What are the null hypotheses of ADF and KPSS, and how are lags chosen?</p>""",
+  r"""<p>Price levels trend upwards, so the test in levels must allow a constant and a trend (otherwise a trend-stationary series looks like a unit root). In differences (inflation) there is no trend but a non-zero mean, so a constant only. KPSS: <code>"tau"</code> = trend, <code>"mu"</code> = constant, same logic.</p>
+<p>ADF: H0 = unit root, reject if the statistic is below the 5 % critical value (more negative). KPSS: H0 = stationary, reject if above. ADF lags: up to 4 (one year), chosen by BIC (<code>selectlags = "BIC"</code>). <code>teststat[1]</code> is the \(\tau\) statistic on the lagged level.</p>""")
+
+Q(S, "scripts/03_descriptive_analysis.qmd", "unit_roots %>%", "as.data.frame()", 0,
+  "Conclusion: I(1)",
+  r"""<p>What does <code>level_stationary</code> require, and what is the conclusion for \(d\)?</p>""",
+  r"""<p>Stationary = ADF rejects the unit root AND KPSS does not reject stationarity; using both tests makes the conclusion robust (each has low power in one direction). All series are I(1): unit root in levels (ADF does not reject, KPSS rejects), stationary in first differences (ADF between −3.56 and −7.76 vs −2.88). So \(d = 1\) in the ARIMA models: we model inflation, not the price level. Since oil, Brent and USD are all I(1), we can test for cointegration.</p>""")
+
+Q(S, "scripts/03_descriptive_analysis.qmd", "lr_const <- lm(", "summary(lr_trend)$coefficients", 0,
+  "Long-run oil relation",
+  r"""<p>Why does the long-run relation include a trend? Why is the Brent elasticity below 1? Can we use the t-statistics of this regression?</p>""",
+  r"""<p>With a constant only, the USD coefficient has the wrong sign (−0.09) and there is no cointegration. With a trend: Brent 0.42, USD 0.60, trend 0.41 % per quarter (about 1.6 % per year). The trend captures per-litre taxes (mineral oil tax, CO2 levy since 2008) and distribution margins that rise independently of crude prices. These fixed components are also why a 1 % rise in crude raises the retail price by less than 1 %.</p>
+<p>The t-statistics are not valid (regressors are I(1), residuals autocorrelated): the coefficients are super-consistent under cointegration, but inference must use the Engle-Granger test, not these t's.</p>""")
+
+Q(S, "scripts/03_descriptive_analysis.qmd", "# Is the long-run residual (the gap) stationary?", "mutate(cointegrated", 0,
+  "Engle-Granger test",
+  r"""<p>Why <code>type = "none"</code>? Why are the critical values −3.74 / −4.10 and not the usual ADF ones? What is the result?</p>""",
+  r"""<p>The residuals of an OLS regression with a constant have mean zero by construction, so the ADF regression needs no constant. OLS chooses the coefficients that minimise the residual variance, so the residuals look more stationary than a true series would: the usual ADF critical values would reject too often. We use MacKinnon (2010) values for 3 variables at 5 %: −3.74 with constant, −4.10 with constant and trend.</p>
+<p>Result: with a constant only −3.18 (no rejection, no cointegration); with a trend −5.87 < −4.10: oil products, Brent and USD are cointegrated, so an ECM is appropriate.</p>""")
+
+Q(S, "scripts/03_descriptive_analysis.qmd", "oil_diff <- tibble(", "p_value = round", 0,
+  "Granger test for exogeneity",
+  r"""<p>What does <code>grangertest(d_brent ~ d_oil, order = 4)</code> test and why do we need it?</p>""",
+  r"""<p>It compares a regression of \(\Delta brent_t\) on its own 4 lags with one that adds 4 lags of \(\Delta oil_t\) (F-test). H0: past Swiss oil product inflation does not help predict Brent. The single-equation ECM treats Brent and USD as given (exogenous); if Swiss prices fed back into them, we would need a system (VECM). Results: p = 0.33 (Brent) and 0.26 (USD), no feedback. Economically obvious: Switzerland is too small to move the world oil price.</p>""")
+
+Q(S, "scripts/03_descriptive_analysis.qmd", "# If b_brent = b_usd, only Brent in CHF matters", "summary(lm(oil ~ I(brent + usd)", 0,
+  "Testing equal elasticities",
+  r"""<p>Show why the coefficient on <code>usd</code> in this regression equals \(b_{usd} - b_{brent}\).</p>""",
+  r"""\[b_{brent}\, brent + b_{usd}\, usd = b_{brent}\,(brent + usd) + (b_{usd} - b_{brent})\, usd\]
+<p>So with regressors \((brent+usd)\) and \(usd\), the coefficient on \(usd\) is the difference, and its t-test tests H0: equal elasticities. If equal, only \(brent + usd\) = log Brent in CHF would matter. Result: difference 0.18, t = 3.88, rejected: we keep the two variables separate. <code>I()</code> makes R compute the sum instead of reading <code>+</code> as "add a regressor".</p>""")
+
+Q(S, "scripts/03_descriptive_analysis.qmd", "ecm_sample <- ecm_data[6:nrow", "lb_p    = ljung_box", 2,
+  "Number of lags in the ECM",
+  r"""<p>Why rows 6 to n? What did BIC choose and what else do we check?</p>""",
+  r"""<p>Differencing loses one quarter and 4 lags lose four more, so the model with 4 lags starts at row 6. All models (0 to 4 lags) are estimated on the same sample, otherwise their BIC would not be comparable (different \(n\)). BIC selects 1 lag (514 vs 523 with none); residuals show no autocorrelation (Ljung-Box p = 0.36), and \(\alpha\) is negative and significant for every lag length.</p>""")
+
+
+# ---------------------------------------------------------------------------
+S = "7. ARIMA model selection (03)"
+
+Q(S, "R/functions_models.R", "arima_drift <- function", "xreg = cbind(drift = seq_along(y), X))", 1,
+  "Drift as a regressor",
+  r"""<p>Why is the drift entered as <code>xreg = 1, 2, ..., n</code> instead of using <code>include.mean</code>?</p>""",
+  r"""<p>With \(d = 1\), <code>arima()</code> ignores <code>include.mean</code>: the model for \(\Delta y\) would have mean zero. <code>arima()</code> differences the regressors together with \(y\), so a linear trend \(t\) in levels becomes \(\Delta t = 1\) after differencing, i.e. a constant \(\mu\) in the inflation equation: \(\Delta y_t - \mu\) is ARMA. Without it, the forecast of inflation would converge to zero.</p>""")
+
+Q(S, "R/functions_models.R", "select_models <- function", 'lb_p = lb[["p"]]', 6,
+  "The selection grid",
+  r"""<p>How many models are estimated per block and driver form? What is stored for each one?</p>""",
+  r"""<p>\(p = 0..3\), \(q = 0..2\): 12 ARIMA(p,1,q) with drift per driver form, each with the block's dummies. For every model: block, p, q, driver form, AIC, BIC and the Ljung-Box p-value of the residuals (8 lags = two years, <code>fitdf = p + q</code>). BIC chooses the orders and the driver form together, on the same sample. No seasonal term: the series are already adjusted.</p>""")
+
+Q(S, "R/functions_models.R", "# suppressWarnings: the optimizer", "if (is.null(fit)) next", 0,
+  "tryCatch and suppressWarnings",
+  r"""<p>Why <code>tryCatch(..., error = function(e) NULL)</code> and <code>suppressWarnings()</code>?</p>""",
+  r"""<p>Some combinations (e.g. ARMA(3,2)) can fail to converge or have non-stationary AR parts; <code>tryCatch</code> returns <code>NULL</code> instead of stopping the whole loop, and <code>next</code> skips that model. <code>suppressWarnings</code>: while searching, the optimiser may try a negative variance, which produces "NaNs produced" warnings from <code>log(s2)</code>; the final estimates are not affected (we checked the results are identical).</p>""")
+
+Q(S, "R/functions_models.R", "make_xreg <- function", "ncol(X) == 0", 2,
+  "make_xreg()",
+  r"""<p>What does <code>make_xreg(data, c("strong_franc"), "hicp_ea", "sum4")</code> return? What does <code>substr(form, 4, 4)</code> do?</p>""",
+  r"""<p><code>substr(form, 4, 4)</code> takes the 4th character, the number of lags: "sum4" → 4, "lag2" → 2. The lag columns <code>hicp_ea_l1</code>..<code>hicp_ea_l4</code> are taken; with "sum" they are replaced by one column <code>driver_sum</code> = their row sum. Result: a matrix with two columns, the cumulated strong-franc dummy and <code>driver_sum</code>. With no dummies and form "none", the matrix has 0 columns and <code>NULL</code> is returned (no regressors).</p>""")
+
+Q(S, "scripts/03_descriptive_analysis.qmd", "block_dummies            <- list()", "block_dummies_no_outlier[[b]] <- c(", 3,
+  "Dummies as cumulated sums",
+  r"""<p>Why does the dummy enter as <code>cumsum(...)</code>? What is the difference between the period dummy and an impulse dummy, in growth and in levels?</p>""",
+  r"""<p>The regressors enter in levels and <code>arima()</code> differences them. \(\Delta\,\text{cumsum}(D)_t = D_t\), so after differencing the dummy is 1 in its period and 0 outside: \(\Delta y_t = \mu + \delta D_t + \dots\)</p>
+<ul><li>Period dummy (strong franc 2009Q1–2016Q4): growth is \(\delta\) lower in every quarter of the period; in levels a gradually accumulating shift.</li>
+<li>Impulse dummy (from = to, one quarter): growth jumps once; in levels a permanent level shift, exactly what X-13 detects.</li></ul>
+<p>We also build the list without impulse dummies to show what they change.</p>""")
+
+Q(S, "scripts/03_descriptive_analysis.qmd", "block_driver <- c(", 'dom_xrent = c("none"', 0,
+  "Driver forms",
+  r"""<p>Why does imported goods only have "none" and "lag1"? Why only lagged values of the drivers, never the current quarter?</p>""",
+  r"""<p>Euro-area goods prices start in 1999Q4 (with the backcast), so only one lag is available for the first quarter of the sample (2000Q1); more lags would shorten the sample and make BIC incomparable.</p>
+<p>Lagged values only: at the forecast origin \(T\), the driver is known up to \(T\), so for \(h = 1\) the regressor \(x_T\) is observed. A contemporaneous driver would itself have to be forecast for every quarter, adding uncertainty.</p>""")
+
+Q(S, "scripts/03_descriptive_analysis.qmd", "best <- arima_grid %>%", "ungroup()", 0,
+  "The selection rule",
+  r"""<p>State the rule. Why BIC rather than AIC? Why filter on Ljung-Box first?</p>""",
+  r"""<p>Lowest BIC among the models whose residuals show no autocorrelation (Ljung-Box p ≥ 0.05). BIC (\(-2\log L + k\log n\)) penalises extra parameters more than AIC (\(2k\)), so it favours parsimonious models, which usually forecast better out of sample, and it is consistent (selects the true order as \(n\to\infty\)). A model with autocorrelated residuals leaves predictable information unused, so it is excluded first. Result: rents (3,1,0) + mortgage lags 1–2; imported (2,1,0) + goods lag 1; domestic (1,1,0) + HICP sum4.</p>""")
+
+Q(S, "scripts/03_descriptive_analysis.qmd", "outlier_check <- tibble()", "jb_p = jarque.bera.test", 3,
+  "Why the outlier dummies",
+  r"""<p>What does this loop compare, and what is the argument for including the impulse dummies?</p>""",
+  r"""<p>For each block, the chosen model (same driver form) without and with the impulse dummy, and the Jarque-Bera p-value of its residuals (H0: normal, skewness 0 and kurtosis 3). Without dummies normality is rejected in all three blocks (p ≤ 0.02), each time because of one extreme quarter that X-13 also flags as a level shift. Following the lecture (section 2.2.4, irregular component: outliers handled with dummies), we add an impulse dummy. With it: p = 0.43 imported, 0.049 rents, 0.037 domestic. The BIC gain is partly mechanical; the reason is normality, and the dummies are zero in the forecast.</p>""")
+
+
+# ---------------------------------------------------------------------------
+S = "8. ARIMA estimation (functions_models.R)"
+
+Q(S, "R/functions_models.R", "fit_arima <- function", "colnames(dummy_growth)[ncol(dummy_growth)] <- name", 2,
+  "fit_arima(): dummies",
+  r"""<p>What is the difference between the column added to <code>xreg</code> and the column added to <code>dummy_growth</code>? Why the condition <code>sum(D) &gt; 0</code>?</p>""",
+  r"""<p><code>xreg</code> gets <code>cumsum(D)</code> (the dummy in levels, which <code>arima()</code> differences); <code>dummy_growth</code> keeps \(D_t\) itself, the dummy in growth, needed later to remove the dummy effect from observed inflation in <code>arima_paths()</code>.</p>
+<p><code>sum(D) &gt; 0</code>: in the recursive evaluation the early origins (e.g. 2012Q4) end before the 2023Q1 dummy. A column of zeros cannot be estimated (singular regressors), so a dummy whose period is not in the sample is left out.</p>""")
+
+Q(S, "R/functions_models.R", "# Driver: its lagged levels (or their sum)", "xreg <- cbind(xreg, driver_levels)", 1,
+  "fit_arima(): driver",
+  r"""<p>For the rent spec, which columns are added? And for domestic goods? What do they become after differencing?</p>""",
+  r"""<p>Rents (<code>driver_lags = 2</code>): <code>mortgage_rate_l1</code>, <code>mortgage_rate_l2</code>, renamed <code>driver_l1</code>, <code>driver_l2</code>; after differencing \(\Delta m_{t-1}, \Delta m_{t-2}\).</p>
+<p>Domestic (<code>driver_sum = 4</code>): the four lags of the HICP summed into one column <code>driver_l1</code>; after differencing \(h_{t-1} - h_{t-5}\), the y-y euro-area inflation of the previous quarter. The common names <code>driver_l...</code> let <code>arima_coefs()</code> find the driver coefficients with <code>grep("^driver_l")</code>.</p>""")
+
+Q(S, "R/functions_models.R", "# do.call() stores the data", 'error = function(e) do.call(arima, c(args, method = "CSS")))', 0,
+  "Estimation method",
+  r"""<p>How is the model estimated, and when is CSS used? Why <code>do.call()</code>?</p>""",
+  r"""<p>Default of <code>arima()</code>: exact maximum likelihood (Kalman filter), with conditional sum of squares (CSS) for the starting values. If ML fails to converge (can happen in the short samples of the early recursive origins), the <code>tryCatch</code> falls back to CSS alone, which minimises the sum of squared residuals conditional on the first observations.</p>
+<p><code>do.call(arima, args)</code> puts the data themselves into the stored call <code>fit$call</code>; <code>predict()</code> re-evaluates that call to rebuild the regressors, which is needed for the check in 04 section 4. The seasonal part is set to (0,0,0): the series are seasonally adjusted.</p>""")
+
+Q(S, "R/functions_models.R", "# Kept for the forecasts (arima_paths", 'else                           fit$driver_path <- spec$driver_path', 2,
+  "What fit_arima() stores",
+  r"""<p>What extra items are stored in the fit, and what is <code>fit$driver_x</code>?</p>""",
+  r"""<p><code>dummy_growth</code> (\(D_t\) columns), and for the driver: <code>driver_x</code> = the level \(x_t\) for \(t = 1..n\), <code>driver_levels</code> = the regressor matrix, <code>driver_K</code> (number of lagged levels), <code>driver_sum</code> (TRUE if summed) and <code>driver_path</code> ("level" by default). <code>driver_x</code> is built from the lag-1 column shifted by one (\(x_{t-1}\) at row \(t+1\) is \(x_t\)) plus the last observed level, so it holds \(x_1..x_n\). Everything the forecast functions need travels with the fit.</p>""")
+
+Q(S, "R/functions_models.R", "driver_future <- function", "colnames(out) <- colnames(fit$driver_levels)", 2,
+  "driver_future()",
+  r"""<p>For rents (K = 2, path "level"), what are the two regressors at \(h = 1\) and \(h = 2\)? And for domestic goods with path "mean"?</p>""",
+  r"""<p>Row \(j\), column \(k\) is \(x_{T+j-k}\). Rents: \(h=1\): \(x_T, x_{T-1}\) (both observed); \(h=2\): \(x_{T+1}, x_T\) with \(x_{T+1} = x_T\) (held). So \(\Delta m_{T+1}\) enters only through the observed lag at \(h=1,2\), and from \(h = 3\) the driver contribution is zero.</p>
+<p>Domestic ("mean"): future levels \(x_T + g\,(idx - n)\), \(g\) = average quarterly change of the HICP over the sample (about 0.55 %, 2.2 % a year), then the four lags are summed. So after the observed lags run out, the driver term is \(b \times 4g\): euro-area inflation at its historical average.</p>""")
+
+Q(S, "R/functions_models.R", "arima_newxreg <- function", "driver_future(fit, h))", 2,
+  "Regressors for predict()",
+  r"""<p>Why does each cumulated dummy stay at <code>colSums(D)</code> over the forecast?</p>""",
+  r"""<p>The regressor in levels is <code>cumsum(D)</code>; its last value is <code>sum(D)</code>. Keeping it constant means its change is zero, i.e. \(D = 0\) in growth over the forecast: the dummy periods do not repeat, but the level shifts already in the data stay. The drift continues as \(n+1, \dots, n+h\) (growth \(\mu\) each quarter). This function is only used to compare our forecast with <code>predict()</code>.</p>""")
+
+Q(S, "R/functions_models.R", "arima_coefs <- function", "list(a = a, m = m", 1,
+  "arima_coefs()",
+  r"""<p>What does <code>fit$arma[1]</code> contain, and how is the list returned by this function used?</p>""",
+  r"""<p><code>fit$arma</code> is the vector (p, q, P, Q, period, d, D) of <code>arima()</code>, so <code>arma[1]</code> = p, <code>arma[2]</code> = q. The function picks the AR coefficients \(a\), MA coefficients \(m\), the drift \(\mu\), the dummy effects \(\delta\) (in the order of <code>dummy_growth</code>) and the driver effects \(\beta\), by name. <code>arima_paths()</code> uses them to write the forecast recursion in the notation of the doc.</p>""")
+
+
+# ---------------------------------------------------------------------------
+S = "9. Oil ECM"
+
+Q(S, "R/functions_models.R", "fit_ecm <- function", "oil = oil, brent = brent, usd = usd)", 1,
+  "fit_ecm(): two steps",
+  r"""<p>Describe the two Engle-Granger steps. Which <code>lag()</code> is this, and what is <code>ect_l1</code>?</p>""",
+  r"""<p>Step 1, long run: \(oil_t = b_0 + b_1 brent_t + b_2 usd_t + \zeta t + z_t\) by OLS; \(z_t\) (<code>ect</code>) is the deviation from equilibrium.</p>
+<p>Step 2, short run by OLS on differences:</p>
+\[\Delta oil_t = c + \alpha z_{t-1} + \lambda_b \Delta brent_t + \lambda_s \Delta usd_t + \phi \Delta oil_{t-1} + \lambda_{b1}\Delta brent_{t-1} + \lambda_{s1}\Delta usd_{t-1} + e_t\]
+<p><code>lag()</code> is <code>dplyr::lag</code> (tidyverse is loaded): it shifts a vector by one, with <code>NA</code> first. <code>ect_l1</code> = \(z_{t-1}\). <code>lm(d_oil ~ ., ...)</code> uses all columns; rows with <code>NA</code> (first two) are dropped. Everything needed for the forecast is returned.</p>""")
+
+Q(S, "scripts/04_model_estimation.qmd", "# Step 1: long-run relation", "summary(ecm$sr)$r.squared", 0,
+  "Interpreting the ECM",
+  r"""<p>Interpret \(\alpha = -0.45\). What is the half-life of a deviation? Compare short-run and long-run pass-through of Brent.</p>""",
+  r"""<p>\(\alpha &lt; 0\) and significant (t = −5.2): if oil products are above their long-run level, they fall back; 45 % of a gap is closed each quarter. Half-life: \((1-0.45)^k = 0.5 \Rightarrow k = \ln 0.5/\ln 0.55 \approx 1.2\) quarters.</p>
+<p>Pass-through is fast: within the same quarter 0.30 for Brent (0.49 for USD), against long-run elasticities 0.42 (0.60). \(R^2 = 0.83\); residuals: Ljung-Box p = 0.45, ARCH p = 0.36, JB p = 0.35. Lagged terms are not significant but kept for a symmetric lag structure (BIC chose 1 lag).</p>""")
+
+Q(S, "R/functions_forecast.R", "ecm_paths <- function", "usd_prev   <- usd_fc[j, ]", 2,
+  "ecm_paths(): the recursion",
+  r"""<p>Walk through one iteration of the loop. Why does <code>ect_now</code> use <code>(n + j)</code>?</p>""",
+  r"""<p>For quarter \(T+j\): driver changes from the given paths (\(\Delta brent = brent^{fc}_j - brent_{prev}\)); short-run equation gives \(\Delta oil_{T+j}\) (plus a shock, zero for the point forecast); level \(oil_{T+j} = oil_{T+j-1} + \Delta oil_{T+j}\); new gap \(z_{T+j} = oil_{T+j} - b_0 - b_1 brent_{T+j} - b_2 usd_{T+j} - \zeta (T+j)\). Then all "previous" values move one quarter forward.</p>
+<p>The trend continues beyond the sample: observation \(n+j\). So the long-run oil level keeps rising by 0.41 % per quarter, and with Brent and USD constant, oil inflation converges to about 1.6 % per year.</p>""")
+
+Q(S, "R/functions_forecast.R", "random_walk <- function", "random_walk <- function", 0,
+  "Random-walk drivers",
+  r"""<p>What does <code>random_walk()</code> return and what does it imply for the oil forecast?</p>""",
+  r"""<p>An \(h \times N\) matrix with the last observed log level in every cell: Brent and CHF/USD are held at their last value (random walk without drift, the standard no-change forecast for asset prices). So \(\Delta brent = 0\) over the horizon; the oil forecast only reflects the lagged effects and the error correction of past moves, then the trend. The ECM forecast is therefore conditional on this assumption; the scenario in 06 changes it.</p>""")
+
+
+# ---------------------------------------------------------------------------
+S = "10. Forecast functions (functions_forecast.R)"
+
+Q(S, "R/functions_forecast.R", "arima_paths <- function", "e_hist <- as.numeric(residuals(fit))[-1]", 0,
+  "arima_paths(): preparing x",
+  r"""<p>What is <code>x_hist</code>? Why <code>dummy_growth[-1, ]</code> and <code>residuals(fit)[-1]</code>?</p>""",
+  r"""<p>\(x_t = \Delta y_t - \mu - \delta' D_t - \beta'(\text{change in driver lags})\), the ARMA part of observed inflation. <code>diff(y)</code> has \(n-1\) values (\(t = 2..n\)), while the dummies and residuals have \(n\) values (\(t = 1..n\)); dropping the first row aligns them with <code>diff(y)</code>. <code>driver_hist</code> = first \(n-1\) values of the driver contribution, <code>driver_fut</code> = the next \(h\) (from <code>driver_future()</code>).</p>""")
+
+Q(S, "R/functions_forecast.R", "n_x <- length(x_hist)", "y[length(y)] + matrix(apply(dy, 2, cumsum), h, N)", 0,
+  "arima_paths(): the recursion",
+  r"""<p>Explain the loop and the last two lines. Why does the MA term use observed residuals for \(h = 1\)? What are <code>shocks</code> for?</p>""",
+  r"""<p>Optimal forecast (doc 3.2): \(\hat x_{T+j} = \sum_i a_i \hat x_{T+j-i} + \sum_k m_k \hat\varepsilon_{T+j-k}\), where past \(x\) and \(\varepsilon\) are observed and future \(\varepsilon\) have expectation 0. So for \(h = 1\) the MA term uses \(\varepsilon_T\) (known), from \(h = q+1\) on the MA part disappears.</p>
+<p>Then \(\widehat{\Delta y}_{T+j} = \hat x_{T+j} + \mu + \text{driver\_fut}_j\) (dummies 0), and the log level \(\hat y_{T+h} = y_T + \sum_{j\le h}\widehat{\Delta y}_{T+j}\) (<code>cumsum</code>).</p>
+<p><code>shocks</code> (\(h \times N\)) would allow simulated paths; with the default one column of zeros we get the point forecast. Our density forecast does not simulate (it uses the past errors), so only zeros are used.</p>""")
+
+Q(S, "R/functions_forecast.R", "yoy_forecast <- function", "y_all[n + 1:h] - y_all[n + 1:h - 4]", 1,
+  "yoy_forecast() and operator precedence",
+  r"""<p>What does <code>y_all[n + 1:h - 4]</code> select? Careful with operator precedence.</p>""",
+  r"""<p>In R, <code>:</code> binds tighter than <code>+</code> and <code>-</code>, so <code>n + 1:h - 4</code> = <code>n + (1:h) - 4</code>: positions \(n-3, \dots, n+h-4\), the levels four quarters before each target. For \(h \le 4\) those are observed levels, afterwards forecast levels. Result: forecast y-y inflation \(\hat y_{T+h} - y_{T+h-4}\) for \(h = 1..H\).</p>""")
+
+Q(S, "R/functions_forecast.R", "aggregate_headline <- function", "head_lev[j, ] <- base_head * link / sum(w)", 1,
+  "Chain-linked aggregation",
+  r"""<p>Write the aggregation formula. Why can we not simply take the weighted average of the block inflation rates?</p>""",
+  r"""\[P^{cpi}_t = P^{cpi}_{Q4,\,y-1} \cdot \frac{\sum_i w_i\, P^i_t / P^i_{Q4,\,y-1}}{\sum_i w_i}\]
+<p>As the BFS, we chain every year: within a year, headline is the weighted mean of the block ratios to the previous Q4 (the quarter containing December), times the headline level of that Q4. Q4 levels are observed (first year) or forecast (later years, <code>match()</code> finds them in the forecast). A weighted mean of y-y block inflation rates would only be approximately right, because the y-y change spans two baskets and block price levels have drifted apart since the base. Forecast levels are \(e^{y/100}\). We check in 04 that this rebuilds published headline almost exactly.</p>""")
+
+Q(S, "R/functions_forecast.R", "# y-y inflation: the level four quarters earlier", "pi[j, ] <- y_head[j, ] - y_lag", 2,
+  "From headline level to y-y inflation",
+  r"""<p>What does <code>seq(fc_dates[j], by = "-1 year", length.out = 2)[2]</code> compute, and when is the lagged level observed?</p>""",
+  r"""<p>The date one year before the target. If that date is not among the forecast dates (\(h \le 4\)), the lagged headline level is observed (<code>hist_level("cpi", ...)</code>); otherwise it is our forecast level. Then \(\pi_{T+h} = 100\log P_{T+h} - 100\log P_{T+h-4}\), headline y-y inflation in %, one column per path.</p>""")
+
+Q(S, "R/functions_forecast.R", "fit_blocks <- function", "list(adj = adj, ecm = ecm, arima = arima_fits)", 1,
+  "fit_blocks()",
+  r"""<p>What happens in <code>fit_blocks()</code>? Note which series are seasonally adjusted.</p>""",
+  r"""<p>X-13 on each of the four block indices (sample = <code>hist</code>, seasonal component forecast \(H\) quarters ahead). Then the ECM on adjusted oil products with Brent and CHF/USD as they are (not seasonal), and <code>fit_arima()</code> on the adjusted rents, imported and domestic series with their specs. It is the single estimation function used in 04, 05 (at every origin) and 06, so the three notebooks always estimate exactly the same models.</p>""")
+
+Q(S, "R/functions_forecast.R", "forecast_point <- function", "list(dates = fc_dates", 1,
+  "forecast_point()",
+  r"""<p>Explain the steps. Why is <code>sf_fc</code> added back? Why is <code>fits</code> an argument with a default?</p>""",
+  r"""<p>Forecast dates = the \(H\) quarters after the last date. Oil: <code>ecm_paths()</code> with random-walk Brent and USD; other blocks: <code>arima_paths()</code>. Our target, published headline y-y inflation, is not seasonally adjusted, so the X-13 seasonal component forecast is added back to each block's log level before aggregating. Then <code>aggregate_headline()</code> with the latest weights.</p>
+<p><code>fits = fit_blocks(...)</code> is a default argument evaluated only if not supplied: 05 and 06 just call <code>forecast_point(hist, H, specs)</code>, but a caller that has already estimated the models can pass them and avoid estimating twice. The fits are returned too (06 reuses the ECM for the oil scenario).</p>""")
+
+
+# ---------------------------------------------------------------------------
+S = "11. Estimation checks (04)"
+
+Q(S, "scripts/04_model_estimation.qmd", "arima_table <- tibble()", "std_error = se, t_stat", 0,
+  "Standard errors",
+  r"""<p>Where do the standard errors come from?</p>""",
+  r"""<p><code>fit$var.coef</code> is the estimated covariance matrix of the ML estimates (inverse of the Hessian of the log-likelihood). Its diagonal holds the variances; the square root gives the standard errors and \(t = \hat\beta/se\) (asymptotically normal, |t| > 1.96 = significant at 5 %).</p>""")
+
+Q(S, "scripts/04_model_estimation.qmd", "diagnostics <- tibble()", "arch_p        = ljung_box(e^2, 4)", 1,
+  "Residual diagnostics",
+  r"""<p>Explain the three tests. Why <code>fitdf = k</code> for Ljung-Box but not for the ARCH test? What are the results?</p>""",
+  r"""<ul>
+<li>Ljung-Box, 8 lags: H0 no autocorrelation; \(\chi^2(8 - k)\) because \(k = p + q\) ARMA coefficients were estimated to make the residuals white.</li>
+<li>Jarque-Bera: H0 normal (skewness 0, kurtosis 3).</li>
+<li>ARCH: Ljung-Box on the squared residuals (McLeod-Li), 4 lags: H0 constant variance. The ARMA coefficients do not fit the squares, so no df correction.</li>
+</ul>
+<p>Results: no autocorrelation (p = 0.88, 0.11, 0.24), no ARCH (p ≥ 0.19), normal for imported (0.43), at the limit for rents (0.049, skewness 0.58) and domestic (0.037, kurtosis 4.10). The density forecast does not rely on these residuals.</p>""")
+
+Q(S, None, "", "", 0,
+  "Interpreting the rent coefficients",
+  r"""<p>The rent model gives \(b_1 = 0.97\), \(b_2 = 0.72\), drift 0.39. Interpret these numbers. Are they plausible given the law?</p>""",
+  r"""<p>A rise of 1 pp in the mortgage rate raises rent inflation by 0.97 pp in the next quarter and 0.72 pp in the one after (t = 6.8 and 5.0): about 1.7 % on the rent level directly, spread further over time by the AR terms. The law (Art. 13 VMWG) allows +3 % rent per +0.25 pp, i.e. up to 12 % per pp, but only for tenants whose landlord applies it, at notice dates, and the index covers all rents (also those not adjusted). So a smaller, delayed effect is plausible. The drift: rents grow 0.39 % per quarter (about 1.6 % per year) at a constant mortgage rate.</p>""")
+
+Q(S, "scripts/04_model_estimation.qmd", "check <- tibble()", "as.data.frame(check)", 0,
+  "Checking our forecast code",
+  r"""<p>What is checked here and why is it important for the oral?</p>""",
+  r"""<p>We forecast with our own loop (<code>arima_paths()</code>), not with a package. To make sure it implements the optimal forecast correctly, we compare it with R's <code>predict()</code> on the same fits (with the future regressors from <code>arima_newxreg()</code>). The largest difference is about \(10^{-13}\), rounding error. So our code is correct and we know exactly what it does; it is also the code that allows the oil scenario and the dummies/drivers in the forecast.</p>""")
+
+Q(S, "scripts/04_model_estimation.qmd", "rebuilt <- all_q %>%", "rebuilt$cpi_rebuilt[i] <- rebuilt$cpi_rebuilt[base_i] * rebuilt$link[i]", 1,
+  "Re-aggregation check",
+  r"""<p>What does this check show, and what are the results?</p>""",
+  r"""<p>We rebuild headline CPI from the four observed blocks with each year's weights, linked at Q4 of the previous year (the same formula as <code>aggregate_headline()</code>), starting from the published level just before the first link, and compare y-y inflation with the published one. Mean absolute gap 0.016 pp, largest 0.14 pp (2009Q3), from linking at the Q4 average instead of December and from rounding. So forecasting the blocks and aggregating them gives a valid headline forecast.</p>""")
+
+
+# ---------------------------------------------------------------------------
+S = "12. Recursive forecasts (05)"
+
+Q(S, "scripts/05_evaluation.qmd", "origins <- which(", "length(origins)", 0,
+  "Forecast origins",
+  r"""<p>How many origins are there and why must the origin be before <code>max(q$date)</code>? Why does the number of evaluated forecasts fall from 55 at \(h=1\) to 44 at \(h=12\)?</p>""",
+  r"""<p>Origins 2012Q4 to 2026Q2: 55. The last quarter (2026Q3) is excluded because none of its forecasts has an observed outcome yet. At horizon \(h\), a forecast from origin \(t\) can be evaluated only if \(t + h \le\) 2026Q3, so the last \(h-1\) origins drop out: 55 at \(h=1\), 44 at \(h=12\).</p>""")
+
+Q(S, "scripts/05_evaluation.qmd", "recursive <- tibble()", "pi_origin = hist$pi_cpi[t],", 1,
+  "The expanding window",
+  r"""<p>What is done at each origin? Is this a real-time evaluation?</p>""",
+  r"""<p>Expanding window: <code>hist = q[1:t, ]</code>, data from 2000Q1 to the origin only. At each origin we redo everything: X-13 adjustment, estimation of the four block models and the benchmarks, 12-step forecasts, seasonal component added back, aggregation. Nothing after \(t\) is used (pseudo out-of-sample). It is not fully real-time: we use today's vintage of the data, not the data published at the time; CPI revisions are small, so the difference is minor. Model choice (orders, drivers) was made on the full sample, which favours our model slightly.</p>""")
+
+Q(S, "scripts/05_evaluation.qmd", "adj <- x13_adjust(hist$cpi_total", "mean  = mean(hist$pi_cpi, na.rm = TRUE),", 0,
+  "The four benchmarks",
+  r"""<p>Describe the four benchmarks and what each comparison tells us.</p>""",
+  r"""<ul>
+<li><b>arima</b>: ARIMA(0,1,1) with drift on X-13-adjusted headline CPI (lowest BIC), seasonal part added back. Tests whether disaggregating into blocks adds value.</li>
+<li><b>ar1</b>: AR(1) on quarterly headline inflation (ARIMA(1,1,0) with drift), the standard simple benchmark for inflation.</li>
+<li><b>rw</b>: y-y inflation stays at its last value at every horizon (naive).</li>
+<li><b>mean</b>: historical mean of y-y inflation up to the origin (white-noise benchmark of the course); \(1 - \text{MSFE ratio}\) against it is the predictive \(R^2\).</li>
+</ul>""")
+
+Q(S, "scripts/05_evaluation.qmd", "evaluated <- recursive %>% filter", "select(-origin_prev)", 0,
+  "Errors and the lagged error",
+  r"""<p>How is the error defined? What is <code>error_lag</code> and why is it computed with <code>origin %m-% months(3 * h)</code>?</p>""",
+  r"""<p>\(e_{t+h|t} = \pi_{t+h} - \hat\pi_{t+h|t}\) (actual minus forecast; positive = we under-predicted).</p>
+<p>For the strong-efficiency test we need the last forecast error known at origin \(t\). For horizon \(h\), that is the error of the forecast made \(h\) quarters earlier (origin \(t-h\)), whose target is \(t\) itself, so its outcome is observed at \(t\). <code>%m-%</code> (lubridate) subtracts \(3h\) months safely. For the first \(h\) origins this forecast does not exist: <code>NA</code>.</p>""")
+
+Q(S, "scripts/05_evaluation.qmd", "start <- recursive %>% distinct", 'start %>% mutate(panel = "Bottom-up model"))', 0,
+  "Spaghetti chart",
+  r"""<p>Why are the <code>start</code> rows added to the paths? What does the chart show?</p>""",
+  r"""<p>Each forecast path starts at \(h = 1\); adding the inflation observed at the origin as the first point makes each line start on the black outcome line, so one sees where each forecast departs. The chart shows that the forecasts follow the outcome over the first quarters, then converge to the long-run inflation implied by the drifts and drivers, and do not anticipate large shocks (end of the EUR/CHF floor 2015, COVID 2020, the 2021–2023 surge); after each shock new forecasts adjust quickly.</p>""")
+
+
+# ---------------------------------------------------------------------------
+S = "13. Absolute standards (05, functions_evaluation.R)"
+
+Q(S, "scripts/05_evaluation.qmd", "mz     <- lm(actual ~ model", "t_weak   <- weak_efficiency", 0,
+  "Mincer-Zarnowitz and unbiasedness",
+  r"""<p>Write the MZ regression and the restriction matrices passed to <code>wald_hac()</code>. What does the unbiasedness regression look like?</p>""",
+  r"""<p>MZ: \(\pi_{t+h} = a + b\,\hat\pi_{t+h|t} + u\); H0: \(a = 0, b = 1\) (unbiased and efficient jointly). \(R = I_2\), \(r = (0, 1)'\).</p>
+<p>Unbiasedness: \(e_{t+h|t} = \tau + u\); H0: \(\tau = 0\); \(R = 1\), \(r = 0\).</p>
+<p>Strong efficiency: \(e = \beta_0 + \beta_1 \hat\pi + \beta_2 \pi_t + \beta_3 \Delta_4 brent_t + \beta_4 e_{t|t-h} + u\), H0: all five \(\beta = 0\): \(R = I_5\), \(r = 0\). All with Newey-West standard errors (\(h-1\) lags).</p>""")
+
+Q(S, "R/functions_evaluation.R", "newey_west <- function", "XtX_inv %*% S %*% XtX_inv * n / (n - k)", 1,
+  "Newey-West by hand",
+  r"""<p>Write the formula implemented here. What is <code>Xu</code> and what does <code>G</code> compute?</p>""",
+  r"""\[\hat V = (X'X)^{-1}\hat S(X'X)^{-1}\frac{n}{n-k},\quad \hat S = \sum_t u_t^2 x_t x_t' + \sum_{j=1}^{L} w_j \sum_t u_t u_{t-j}(x_t x_{t-j}' + x_{t-j}x_t'),\quad w_j = 1 - \tfrac{j}{L+1}\]
+<p><code>Xu</code> = \(X\) with each row multiplied by its residual (\(u_t x_t'\)). <code>t(Xu) %*% Xu</code> is the lag-0 term (White). <code>G</code> = \(\sum_t u_t x_t\, u_{t-j} x_{t-j}'\), the cross-products at lag \(j\); adding <code>G + t(G)</code> makes it symmetric. Bartlett weights decline with the lag and guarantee a positive semi-definite matrix. \(n/(n-k)\) is a small-sample correction.</p>""")
+
+Q(S, None, "", "", 0,
+  "Why h − 1 lags?",
+  r"""<p>Why are \(h\)-step forecast errors autocorrelated, and why exactly up to lag \(h-1\)?</p>""",
+  r"""<p>An \(h\)-step error depends on the shocks between the origin and the target: \(e_{t+h|t} = \varepsilon_{t+h} + \psi_1\varepsilon_{t+h-1} + \dots + \psi_{h-1}\varepsilon_{t+1}\), an MA(\(h-1\)). Two consecutive \(h\)-step errors (origins \(t\) and \(t+1\)) share \(h-1\) shocks, so they are correlated; errors \(h\) or more quarters apart share none. So for an optimal forecast the errors are at most MA(\(h-1\)), and the HAC covariance needs \(h-1\) lags. OLS standard errors would be too small and the tests would reject too often.</p>""")
+
+Q(S, "R/functions_evaluation.R", "wald_hac <- function", "c(stat = stat, p = pchisq", 1,
+  "Wald test",
+  r"""<p>Write the Wald statistic and its distribution.</p>""",
+  r"""\[W = (R\hat\beta - r)'\,(R\hat V R')^{-1}\,(R\hat\beta - r) \;\sim\; \chi^2(q)\]
+<p>\(q\) = number of restrictions = <code>nrow(R)</code>, \(\hat V\) = Newey-West covariance with \(h-1\) lags. Large \(W\) = the estimates are far from H0 relative to their uncertainty. p-value = upper tail of the \(\chi^2\), <code>pchisq(..., lower.tail = FALSE)</code>.</p>""")
+
+Q(S, "scripts/05_evaluation.qmd", "unbiased_t      = sign", "unbiased_t      = sign", 0,
+  "The unbiasedness t",
+  r"""<p>Why <code>sign(mean(d$error)) * sqrt(stat)</code>?</p>""",
+  r"""<p>With a single restriction, the Wald statistic is the square of the t-statistic: \(W = t^2 = (\hat\tau/se_{HAC})^2\). Taking the square root and the sign of the mean error gives back the HAC t-statistic, which tells the direction of the bias (positive = we under-predict on average). Same p-value.</p>""")
+
+Q(S, "scripts/05_evaluation.qmd", "strong <- lm(", "strong <- lm(", 0,
+  "Strong efficiency",
+  r"""<p>What is the information set \(\Omega_t\) and why does strong efficiency imply weak efficiency here? Interpret the results.</p>""",
+  r"""<p>\(\Omega_t\): constant, the forecast itself, inflation at the origin, the y-y change of Brent at the origin and the last forecast error known at the origin. If the forecast is efficient, nothing known at \(t\) predicts the error: all \(\beta = 0\). \(\Omega_t\) contains the past errors (the weak-efficiency information set), so passing it implies weak efficiency for that information.</p>
+<p>Results: not rejected at \(h\) = 1, 4, 5, 7, 8; rejected at the other horizons: information available at the origin could still improve the forecasts. The test loses the first \(h\) origins (54 forecasts at \(h=1\), 32 at \(h=12\)).</p>""")
+
+Q(S, "R/functions_evaluation.R", "ljung_box <- function", "c(stat = Q, p = pchisq(Q, df = m - fitdf", 1,
+  "Ljung-Box by hand",
+  r"""<p>Write the statistic. What does <code>fitdf</code> do? Where do we use this function?</p>""",
+  r"""\[Q = T(T+2)\sum_{k=1}^{m}\frac{\hat\rho_k^2}{T-k} \;\sim\; \chi^2(m - \text{fitdf}),\qquad \hat\rho_k = \frac{\sum_{t}(x_t-\bar x)(x_{t-k}-\bar x)}{\sum_t (x_t-\bar x)^2}\]
+<p>(course eq. 21). H0: no autocorrelation up to lag \(m\). <code>fitdf</code> = number of estimated ARMA coefficients when \(x\) are model residuals; they use up degrees of freedom. Used in model selection (03), residual checks and ARCH (04), and weak efficiency (05). It gives the same results as <code>Box.test(type = "Ljung")</code>.</p>""")
+
+Q(S, "R/functions_evaluation.R", "weak_efficiency <- function", "lb <- ljung_box(residuals(fit), h - 1 + lags, fitdf = h - 1)", 3,
+  "Weak efficiency",
+  r"""<p>Explain the procedure for \(h = 1\) and \(h &gt; 1\). Why <code>h - 1 + lags</code> lags with <code>fitdf = h - 1</code>?</p>""",
+  r"""<p>Weak efficiency (course 3.1.1 II): \(h\)-step errors of an optimal forecast are at most MA(\(h-1\)). For \(h = 1\) they must be white noise: Ljung-Box on the errors (4 lags). For \(h &gt; 1\): fit an MA(\(h-1\)) to the errors (ML, CSS if it fails, NA if both fail) and test that its residuals are white noise.</p>
+<p>The test uses \(h-1+4\) lags and subtracts the \(h-1\) estimated MA coefficients, so it always has 4 degrees of freedom. Results: not rejected for \(h \le 3\) and \(h\) = 7, 10–12; rejected at 4–6, 8, 9 (persistent misses in 2021–2023).</p>""")
+
+Q(S, "scripts/05_evaluation.qmd", "var_error       = mean((d$error", "rmse", 0,
+  "Error variance by horizon",
+  r"""<p>Why is the variance computed with \(1/P\)? What should the variance look like across horizons for an optimal forecast, and what do we find?</p>""",
+  r"""<p>\(\hat\sigma_h^2 = \frac1P\sum (e - \bar e)^2\) as in the course formula for the out-of-sample density (population form). It is saved and used as the variance of the density forecast in 06.</p>
+<p>For an optimal forecast the error variance does not decrease with \(h\): each extra quarter adds one more unknown shock (it converges to the unconditional variance). We find 0.10 at \(h=1\) rising to about 1.40 at two years, then roughly stable; the slight decline at the end comes from fewer observations (the latest origins drop out).</p>""")
+
+Q(S, None, "", "", 0,
+  "Summary of the absolute tests",
+  r"""<p>Summarise the results of the absolute standards in four sentences, as you would to the professor.</p>""",
+  r"""<p>The forecasts are unbiased at every horizon (mean error −0.13 to +0.10 pp, p ≥ 0.60). Mincer-Zarnowitz is not rejected up to ten quarters but rejected at 11 and 12; from \(h = 6\) the slope is negative, as long-horizon forecasts are close to the long-run level and carry little information about outcomes dominated by shocks. Strong efficiency is rejected at about half of the horizons, weak efficiency at medium horizons, consistent with the persistent misses during the 2021–2023 surge. The error variance rises up to two years and then stabilises, as expected.</p>""")
+
+
+# ---------------------------------------------------------------------------
+S = "14. Relative standards (05)"
+
+Q(S, "scripts/05_evaluation.qmd", "relative <- tibble()", 'dm_mafe_p    = dm_abs[["p"]]))', 2,
+  "MSFE ratios",
+  r"""<p>What is computed for each horizon and benchmark? How do you read an MSFE ratio of 0.62?</p>""",
+  r"""<p>MSFE ratio = \(\frac{\frac1P\sum e^2_{model}}{\frac1P\sum e^2_{bench}}\), MAFE ratio with absolute errors, and the DM test for both losses. Below 1: our model is more accurate. 0.62 against the random walk at \(h = 1\) means our mean squared error is 38 % smaller. The bottom-up model is not nested in any benchmark, so the standard DM test applies (Clark-West would be for nested models).</p>""")
+
+Q(S, "R/functions_evaluation.R", "dm_test <- function", "c(stat = stat, p = 2 * pnorm(-abs(stat)))", 1,
+  "Diebold-Mariano by hand",
+  r"""<p>Write the DM statistic. How is the long-run variance computed and why with \(h-1\) lags? How do you read a negative statistic?</p>""",
+  r"""<p>Loss differential \(d_t = e^2_{1,t} - e^2_{2,t}\) (or absolute values). H0: \(E(d) = 0\), equal accuracy.</p>
+\[DM = \frac{\bar d}{\sqrt{\widehat{lrv}/n}} \sim N(0,1),\qquad \widehat{lrv} = \hat\gamma_0 + 2\sum_{k=1}^{h-1}\Big(1-\frac{k}{h}\Big)\hat\gamma_k\]
+<p>\(d_t\) inherits the MA(\(h-1\)) structure of the \(h\)-step errors, so its variance needs the autocovariances up to \(h-1\) (Bartlett weights, as Newey-West; they keep lrv positive). Negative DM = our losses are smaller = our model is more accurate. Two-sided p-value. We use the standard normal (no Harvey-Leybourne-Newbold correction).</p>""")
+
+Q(S, None, "", "", 0,
+  "Summary of the relative tests",
+  r"""<p>Summarise how our model compares with each benchmark.</p>""",
+  r"""<ul>
+<li>Random walk: better at every horizon, gain growing from 38 % (\(h=1\)) to 59 % (\(h=12\)); significant at 5 % at \(h=1\) and from \(h=6\).</li>
+<li>Mean: much better up to three quarters (ratios 0.08–0.46, significant), similar afterwards.</li>
+<li>Headline ARIMA(0,1,1): better at every horizon (0.71–0.88 up to \(h=5\), 0.93–0.98 later); significant at 5 % only at \(h=1\).</li>
+<li>AR(1): better at every horizon (0.76 at \(h=1\), 0.93–0.98 later); significant only at 10 % at \(h=1\).</li>
+</ul>
+<p>With about 50 forecasts the gains against direct headline models are mostly not significant; the bottom-up model also explains which blocks drive inflation and allows the oil scenario.</p>""")
+
+Q(S, "scripts/05_evaluation.qmd", "cumulative_loss <- evaluated %>%", "ungroup()", 0,
+  "Cumulative loss chart",
+  r"""<p>What is plotted, how do you read the slope, and what does the chart tell us?</p>""",
+  r"""<p>For \(h\) = 1, 4, 8: the running sum over target dates of \(d_t = e^2_{model} - e^2_{AR1}\), the DM loss differential. Rising = our model loses in that period, falling = it wins; the final value is \(P\) × the MSFE difference. Result: at \(h = 1\) we beat the AR(1) steadily; at 4 and 8 quarters we lose slowly until 2021 (peaks +2.7 and +2.2), then gain strongly in 2022–2024 when the oil and imported blocks picked up the surge. So our advantage at these horizons comes mainly from that episode.</p>""")
+
+
+# ---------------------------------------------------------------------------
+S = "15. Final forecast (06)"
+
+Q(S, "scripts/06_forecasting.qmd", "point    <- forecast_point(q, H, arima_specs)", "forecast_blocks$headline <- point$headline", 0,
+  "The point forecast",
+  r"""<p>What is the headline forecast, and how do the blocks explain its path?</p>""",
+  r"""<p>0.92 % in 2026Q4, 0.93 % in 2027Q1, about 0.7 % from mid-2027, then 0.65–0.75 %; always within the SNB range 0–2 %.</p>
+<ul>
+<li>Oil: +17.8 % y/y in 2026Q4, from recent Brent and USD increases still passing through; with drivers held constant this disappears after a year (the fall of headline in 2027), then about 1.6 % (the trend).</li>
+<li>Rents: 1.7–1.8 % then 1.6 %; the reference rate stays at 1.25 %.</li>
+<li>Imported excl. oil: around 0 %; dummies off, driver growth close to zero in CHF.</li>
+<li>Domestic excl. rents (59 % weight): 0.4 % rising to 0.75 %, then about 0.6 %, driven by euro-area inflation (3.3 % passes through, then the 2.2 % average). It sets the long-run level.</li>
+</ul>""")
+
+Q(S, "scripts/06_forecasting.qmd", "evaluation <- read_csv(", "q95   = point + 1.645 * sd)", 0,
+  "The density forecast",
+  r"""<p>How is the density built? Why use the out-of-sample errors from 05 rather than the model residuals? Where do 1 and 1.645 come from?</p>""",
+  r"""<p>\(\pi_{T+h} \sim N(\hat\pi_{T+h|T},\, \hat\sigma_h^2)\) with \(\hat\sigma_h^2 = \frac1P\sum(e_{t+h|t} - \bar e_h)^2\) (course 2.5.2 II, out-of-sample density). The errors are those we really made in 2012–2026, so they include every source of uncertainty: future shocks, estimated parameters, re-estimated seasonal adjustment, driver paths and model misspecification. The residual variance would only cover the shocks and would be far too narrow at long horizons (and we have four blocks plus aggregation).</p>
+<p>For a normal: 68 % of the mass lies within ±1 sd, 90 % within ±1.645 sd (5 % and 95 % quantiles). The median equals the point forecast (symmetric density).</p>""")
+
+Q(S, "scripts/06_forecasting.qmd", "density$prob_0_2", "density$prob_negative", 0,
+  "Probabilities from the density",
+  r"""<p>How are these probabilities computed and what are the results?</p>""",
+  r"""<p><code>pnorm(x, mean, sd)</code> is the normal CDF: \(P(0 \le \pi \le 2) = \Phi\big(\frac{2-\hat\pi}{\sigma}\big) - \Phi\big(\frac{0-\hat\pi}{\sigma}\big)\), \(P(\pi &lt; 0) = \Phi\big(\frac{-\hat\pi}{\sigma}\big)\). The probability of staying in 0–2 % falls from about 100 % in 2026Q4 to about 60 % from 2028; the probability of negative inflation is about 25–28 % from mid-2027. These bands are wide because 2012–2026 includes large shocks.</p>""")
+
+Q(S, "scripts/06_forecasting.qmd", "brent_shock <- random_walk(", "shock_pi    <- drop(aggregate_headline", 0,
+  "Oil price scenario",
+  r"""<p>Why <code>log100(1 + oil_shock_size / 100)</code>? Why is the effect on headline inflation temporary although the shock is permanent? How large is it?</p>""",
+  r"""<p>Brent is in 100 × log, so a 50 % rise adds \(100\log(1.5) \approx 40.5\) to the log level from 2027Q1 on. Only the oil block is re-forecast (ECM with the new path; seasonal part added back) and the headline is re-aggregated with the other blocks unchanged.</p>
+<p>The price level of oil products stays permanently higher, but y-y inflation compares with the level four quarters earlier: once that comparison level also includes the shock (from 2028Q1), inflation returns to the baseline. Effect: up to about +0.4 pp in 2027; small because oil products weigh only 2 %.</p>""")
+
+Q(S, "scripts/06_forecasting.qmd", "history <- q %>% filter", "arrange(date)", 0,
+  "Fan chart",
+  r"""<p>Why is a row with the last observation added to <code>fan</code>?</p>""",
+  r"""<p>The bands and the point forecast start at 2026Q4, while the history ends at 2026Q3. Adding the last observed inflation as a row where all quantiles equal the observed value makes the forecast lines and bands start from the last observation, so the chart has no gap and the fan opens from a single point. The grey area is the SNB range 0–2 %, the dashed orange line the oil scenario.</p>""")
+
+
+# ---------------------------------------------------------------------------
+S = "16. Big picture"
+
+Q(S, None, "", "", 0,
+  "The whole project in one minute",
+  r"""<p>Explain our forecasting approach from raw data to the fan chart in one minute.</p>""",
+  r"""<p>We download Swiss CPI data and drivers from official sources (BFS, SNB, SECO, EIA, Eurostat, BWO), build quarterly series and two blocks the BFS does not publish (imported excl. oil, domestic excl. rents). Each of the four blocks is seasonally adjusted with X-13 and modelled separately: an ECM with Brent and CHF/USD for oil, ARIMA with drift, an economic driver and outlier dummies for the other three, chosen by BIC with clean residuals. Forecasts are made with our own recursion, the seasonal component is added back and the blocks are aggregated with the CPI weights, chain-linked as the BFS does. We evaluate the whole procedure out of sample from 55 origins (unbiasedness, efficiency, DM against four benchmarks), and use the variance of those errors for the density forecast and fan chart, plus a Brent scenario.</p>""")
+
+Q(S, None, "", "", 0,
+  "Why bottom-up?",
+  r"""<p>Why forecast four blocks instead of headline CPI directly? What is the risk?</p>""",
+  r"""<p>The blocks behave very differently (oil very volatile and driven by Brent, rents tied to the mortgage rate, goods to euro-area prices), so each can have its own model and driver; the forecast is interpretable (which block drives inflation) and allows conditional scenarios (oil). Risks: more parameters and estimation error, errors of the blocks can add up, and the aggregation must be exact (checked in 04). In our evaluation the bottom-up model beats all benchmarks, but only significantly against the naive ones and at \(h = 1\).</p>""")
+
+Q(S, None, "", "", 0,
+  "What is an optimal forecast?",
+  r"""<p>What does "optimal forecast" mean in the course, and which properties of the errors follow?</p>""",
+  r"""<p>Under squared-error loss, the optimal forecast is the conditional expectation \(E(\pi_{t+h}\mid\Omega_t)\). Its errors: mean zero (unbiased), uncorrelated with anything in \(\Omega_t\) (efficient: strong for the whole set, weak for past errors), at most MA(\(h-1\)) for \(h\)-step errors, and variance non-decreasing in \(h\). These are exactly the properties we test in 05 (absolute standards).</p>""")
+
+Q(S, None, "", "", 0,
+  "Conditional forecast assumptions",
+  r"""<p>Our forecast is conditional on assumptions about the drivers. List them and say which matter most.</p>""",
+  r"""<p>Brent and CHF/USD held at their last value (random walk), mortgage reference rate held at 1.25 %, euro-area HICP and goods prices in CHF growing at their average since 2000, CPI weights of 2026 held fixed, dummies zero (no new strong-franc period). The euro-area inflation assumption matters most for the long-run level because domestic goods weigh 59 %; oil matters for 2027 (scenario shows up to +0.4 pp for +50 % Brent).</p>""")
+
+Q(S, None, "", "", 0,
+  "Limitations and improvements",
+  r"""<p>The professor asks: "What are the main weaknesses of your model and what would you do with more time?"</p>""",
+  r"""<ul>
+<li>Large shocks are not anticipated (2015, COVID, 2022); the efficiency tests are rejected at some horizons.</li>
+<li>Gains over direct headline models are mostly not significant (about 50 forecasts).</li>
+<li>Model choice was made on the full sample, so the evaluation is slightly favourable to us; the data are today's vintage, not real-time.</li>
+<li>Driver paths are simple assumptions (random walk, historical mean); forecasting the drivers (e.g. a VAR or futures for Brent, SNB/ECB projections) could help.</li>
+<li>The density is normal and symmetric with a variance estimated from a turbulent period; a skewed or simulated density, or time-varying variance, could be tried.</li>
+<li>Weights before 2016 had to be recovered; the built blocks assume all oil imported and all rents domestic.</li>
+</ul>""")
+
+Q(S, None, "", "", 0,
+  "In-sample vs out-of-sample",
+  r"""<p>Which parts of the project are in-sample and which out-of-sample, and why do we need both?</p>""",
+  r"""<p>In-sample (03, 04): model selection by BIC, coefficient estimates and residual checks, all on 2000Q1–2026Q3. They tell us the models are well specified, but a good fit does not guarantee good forecasts (overfitting). Out-of-sample (05): the whole procedure re-estimated at each origin with past data only, evaluated on outcomes it did not see. This measures real forecasting performance, and its errors give the density in 06.</p>""")

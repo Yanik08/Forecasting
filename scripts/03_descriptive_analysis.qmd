@@ -8,7 +8,7 @@
 
 # Descriptive analysis and model selection
 
-This file follows `02_dta_cleaning.qmd`. We describe the data and choose the model of each block. The chosen models are written in `R/parameters.R`, and estimated, used and evaluated in 04, 05 and 06.
+This file follows `02_dta_cleaning.qmd`. We describe the data and choose the model of each block. The chosen models are written in `R/setup.R`, and estimated, evaluated and used in 04, 05 and 06.
 
 The steps are:
 
@@ -16,23 +16,13 @@ The steps are:
 2.  **Seasonality**: we test it, then remove it with X-13ARIMA-SEATS. All models are estimated on the seasonally adjusted series.
 3.  **Stationarity** of the adjusted series and of the oil drivers.
 4.  **Model selection, ARIMA blocks**: rents, imported goods excl. oil and domestic goods excl. rents, each with an external driver (the mortgage rate, euro-area goods prices in CHF, euro-area inflation).
-5.  **Model selection, oil products**: cointegration tests and an error-correction model (ECM) with Brent and the USD exchange rate.
+5.  **Model selection, oil products**: cointegration test and an error-correction model (ECM) with Brent and the USD exchange rate.
 
-Everything here is **in-sample**: the models are compared on the full sample. The out-of-sample evaluation is in `06_evaluation.qmd`.
+Everything here is **in-sample**: the models are compared on the full sample. The out-of-sample evaluation is in `05_evaluation.qmd`.
 
 ```{r setup}
-# Packages
-library(here)
-library(tidyverse)
-library(urca)       # ur.df() (ADF), ur.kpss() (KPSS), ca.jo() (Johansen)
-library(forecast)   # Arima()
-library(tseries)    # jarque.bera.test()
-library(lmtest)     # grangertest()
-
-# Parameters (dummy dates, estimation sample) and shared functions:
-# load_quarterly(), x13_adjust(), ...
-source(here("R", "parameters.R"))
-source(here("R", "models.R"))
+# Packages, functions and settings (models, samples, horizon)
+source(here::here("R", "setup.R"))
 
 # All quarters of the cleaned data (built in 02), with:
 #   y_...: 100 * log(index), so that a first difference is (approximately)
@@ -132,21 +122,77 @@ Imported excl. oil is also volatile for a non-energy block (sd 1.89), while its 
 
 Inflation in the early 1990s is four to five times higher than later in every block. We therefore start the estimation sample in 2000 rather than in 1988.
 
+## Drivers of oil products: Brent and the USD exchange rate
+
+```{r oil-drivers}
+# The two drivers of the oil ECM (section 6), with oil products for
+# comparison, all as 100 x log(level)
+driver_names <- c(y_brent = "Brent (USD per barrel)",
+                  y_usd   = "CHF per USD",
+                  y_oil   = "Oil products (CPI)")
+
+oil_drivers <- quarterly %>%
+  select(date, all_of(names(driver_names))) %>%
+  pivot_longer(-date, names_to = "series", values_to = "log_level") %>%
+  group_by(series) %>%
+  mutate(qoq = log_level - lag(log_level),
+         yoy = log_level - lag(log_level, 4)) %>%
+  ungroup() %>%
+  mutate(series = factor(driver_names[series], levels = driver_names))
+
+# Levels in the original units
+quarterly %>%
+  filter(!is.na(brent_usd)) %>%
+  select(date, `Brent (USD per barrel)` = brent_usd, `CHF per USD` = chf_per_usd) %>%
+  pivot_longer(-date) %>%
+  ggplot(aes(date, value)) +
+  geom_line() +
+  facet_wrap(~ name, scales = "free_y", ncol = 1) +
+  labs(title = "Oil drivers, levels", x = NULL, y = NULL)
+
+# Year-on-year change, in %: Brent moves much more than oil products
+ggplot(filter(oil_drivers, !is.na(yoy)), aes(date, yoy)) +
+  geom_hline(yintercept = 0, colour = "grey50") +
+  geom_line() +
+  facet_wrap(~ series, ncol = 1) +
+  labs(title = "Oil drivers and oil products, year-on-year change in %", x = NULL, y = NULL)
+
+# Quarterly change (q-o-q, in %), from 2000, as for the blocks
+oil_drivers %>%
+  filter(year(date) >= 2000, !is.na(qoq)) %>%
+  group_by(series) %>%
+  summarise(quarters = n(),
+            mean     = mean(qoq),
+            sd       = sd(qoq),
+            min      = min(qoq),
+            max      = max(qoq),
+            share_negative = mean(qoq < 0)) %>%
+  mutate(across(where(is.double), ~ round(.x, 2)))
+
+# Correlation of the quarterly changes, from 2000
+oil_drivers %>%
+  filter(year(date) >= 2000, !is.na(qoq)) %>%
+  select(date, series, qoq) %>%
+  pivot_wider(names_from = series, values_from = qoq) %>%
+  select(-date) %>%
+  cor() %>%
+  round(2)
+```
+
+Brent is the most volatile series of the project: its quarterly change has a standard deviation of 16 %, against 6.5 % for oil products. Its largest falls are 2008Q4 (−74 log points, about −52 %), 2020Q2 (−54) and 2015Q1 (−35), and its largest rise is the rebound of 2020Q3 (+38). Brent rose from about 20–30 USD per barrel in 2000–2002 to 121 in 2008, and has since moved between about 30 and 120 without a lasting trend.
+
+The franc has appreciated against the dollar: CHF per USD falls on average by 0.6 % per quarter, from about 1.75 in 2001 to 0.78 in 2026. Its quarterly changes are much smaller than those of Brent (sd 3.4 %).
+
+Quarterly changes in oil products are strongly correlated with Brent (0.78) and hardly with the exchange rate (0.09). The exchange rate still matters for the level: a weaker franc raises the CHF price of oil, which is why it enters the long-run relation of the ECM (section 6). Brent and the exchange rate are slightly negatively correlated (−0.22): when the dollar weakens, oil priced in dollars tends to rise.
+
 # 3. Seasonality
 
 ## 3.1 Testing for seasonality
 
 ```{r seasonality-test}
-# Seasonality test for one block on one sample: regress q-o-q inflation on
-# quarter dummies; F-test H0 = "all quarters have the same mean inflation"
-seasonal_test <- function(data) {
-  fit <- lm(qoq ~ factor(quarter(date)), data = data)
-  f   <- summary(fit)$fstatistic
-  p   <- pf(f[["value"]], f[["numdf"]], f[["dendf"]], lower.tail = FALSE)
-  tibble(f_stat  = round(f[["value"]], 2),
-         p_value = round(p, 4),
-         r2      = round(summary(fit)$r.squared, 2))
-}
+# Seasonality test (seasonal_test() in R/functions_seasonal.R): regress
+# q-o-q inflation on quarter dummies; F-test H0 = "all quarters have the
+# same mean inflation"
 
 # Quarterly inflation from 2000, with two halves to see if the pattern changed
 seasonality <- inflation %>%
@@ -188,7 +234,7 @@ Since the seasonal pattern of imported goods changes over time, fixed quarter du
 
 ## 3.2 Seasonal adjustment with X-13
 
-We adjust each block with X-13ARIMA-SEATS and estimate all models on the adjusted series. Our target, headline y-o-y inflation, is not seasonally adjusted, so the seasonal component forecast by X-13 is added back to the model forecasts (05).
+We adjust each block with X-13ARIMA-SEATS and estimate all models on the adjusted series. Our target, headline y-o-y inflation, is not seasonally adjusted, so the seasonal component forecast by X-13 is added back to the model forecasts (06).
 
 ```{r x13}
 # Estimation sample: 2000Q1 onwards
@@ -200,7 +246,7 @@ blocks <- c(oil       = "Oil products",
             imp_xoil  = "Imported excl. oil",
             dom_xrent = "Domestic excl. rents")
 
-# X-13 on each block (x13_adjust() in R/models.R, the same function as in
+# X-13 on each block (x13_adjust() in R/functions_seasonal.R, the same function as in
 # 04-06). The adjusted series (sa_oil, sa_rent, ...) are added to the sample.
 x13_fits <- list()
 for (b in names(blocks)) {
@@ -309,9 +355,8 @@ Since oil products, Brent and the exchange rate are all I(1), we can test whethe
 ```{r arima-selection}
 # The three ARIMA blocks: adjusted log levels, as quarterly time series
 arima_vars <- c(rent = "sa_rent", imp_xoil = "sa_imp_xoil", dom_xrent = "sa_dom_xrent")
-to_ts <- function(x) ts(x, start = c(2000, 1), frequency = 4)
 
-# Dummies of each block, with their dates from R/parameters.R:
+# Dummies of each block, with their dates from R/setup.R:
 #   - strong_franc: the strong-franc period 2009Q1-2016Q4 (imported goods);
 #   - outlier_...:  one quarter, where X-13 detects a level shift
 #     (section 3.2). Outliers are handled with dummy variables (lecture,
@@ -347,7 +392,7 @@ for (b in names(arima_vars)) {
 #   "sumK": its change over K quarters, lagged once, one coefficient,
 #           diff(y)_t = mu + b (x_{t-1} - x_{t-1-K}) + ARMA
 #           (with K = 4: last quarter's year-on-year change of the driver).
-# Both enter in levels (lagged levels, or their sum), which Arima()
+# Both enter in levels (lagged levels, or their sum), which arima()
 # differences together with y. "none" means no driver. Lagged values only,
 # so the driver is known at the forecast origin for the first quarters.
 block_driver <- c(rent = "mortgage_rate", imp_xoil = "ea_goods_chf", dom_xrent = "hicp_ea")
@@ -358,48 +403,16 @@ driver_forms <- list(rent      = c("none", "lag1", "lag2", "lag4"),
                      imp_xoil  = c("none", "lag1"),
                      dom_xrent = c("none", "lag1", "lag4", "sum2", "sum4"))
 
-# Regressors of a model: the dummy columns and the driver in the given form.
-# Returns NULL when there are no regressors.
-make_xreg <- function(data, dummies, driver, form) {
-  X <- as.matrix(data[, dummies])
-  if (form != "none") {
-    k <- as.numeric(substr(form, 4, 4))                   # "lag2" -> 2, "sum4" -> 4
-    lags <- as.matrix(data[, paste0(driver, "_l", 1:k)])  # x_l1, ..., x_lk
-    if (substr(form, 1, 3) == "sum") lags <- cbind(driver_sum = rowSums(lags))
-    X <- cbind(X, lags)
-  }
-  if (ncol(X) == 0) return(NULL)
-  X
-}
-
 # Candidates: ARIMA(p,1,q) with drift, p = 0..3, q = 0..2 (12 models), with
 # the dummies of each block, for each form of the driver. BIC chooses the
 # orders and the driver form together, all on the same sample. No seasonal
-# term: the series are seasonally adjusted.
-# Ljung-Box on residuals, 8 lags (2 years): H0 = no autocorrelation.
-select_models <- function(dummies_list) {
-  results <- tibble()
-  for (b in names(arima_vars)) {
-    y <- to_ts(sample_2000[[arima_vars[[b]]]])
-    for (form in driver_forms[[b]]) {
-      X <- make_xreg(sample_2000, dummies_list[[b]], block_driver[[b]], form)
-      for (p in 0:3) {
-        for (q in 0:2) {
-          fit <- tryCatch(Arima(y, order = c(p, 1, q), include.drift = TRUE, xreg = X),
-                          error = function(e) NULL)
-          if (is.null(fit)) next                         # skip models that fail
-          lb <- Box.test(residuals(fit), lag = 8, type = "Ljung-Box", fitdf = p + q)
-          results <- bind_rows(results, tibble(block = blocks[[b]], p = p, q = q,
-                                               driver = form, aic = fit$aic,
-                                               bic = fit$bic, lb_p = lb$p.value))
-        }
-      }
-    }
-  }
-  results
-}
-arima_grid            <- select_models(block_dummies)
-arima_grid_no_outlier <- select_models(block_dummies_no_outlier)
+# term: the series are seasonally adjusted. Ljung-Box on residuals, 8 lags
+# (2 years): H0 = no autocorrelation. select_models() and make_xreg() are in
+# R/functions_models.R.
+arima_grid            <- select_models(sample_2000, arima_vars, block_dummies,
+                                       block_driver, driver_forms, blocks)
+arima_grid_no_outlier <- select_models(sample_2000, arima_vars, block_dummies_no_outlier,
+                                       block_driver, driver_forms, blocks)
 
 # Best 3 models by BIC in each block
 arima_grid %>%
@@ -447,8 +460,7 @@ for (version in c("without outlier dummy", "with outlier dummy")) {
       filter(block == blocks[[b]], driver == chosen_form, lb_p >= 0.05) %>%
       slice_min(bic, n = 1)
     X   <- make_xreg(sample_2000, dummies_list[[b]], block_driver[[b]], row$driver)
-    fit <- Arima(to_ts(sample_2000[[arima_vars[[b]]]]), order = c(row$p, 1, row$q),
-                 include.drift = TRUE, xreg = X)
+    fit <- arima_drift(to_ts(sample_2000[[arima_vars[[b]]]]), row$p, row$q, X)
     outlier_check <- bind_rows(outlier_check,
                                mutate(row, version = version,
                                       jb_p = jarque.bera.test(residuals(fit))$p.value))
@@ -461,7 +473,7 @@ outlier_check %>%
   as.data.frame()
 ```
 
-We select the model with the lowest BIC, which penalises additional parameters more than the AIC and therefore favours parsimonious models, among the models whose residuals show no autocorrelation (Ljung-Box p ≥ 0.05). BIC chooses the ARMA orders and the form of the driver together. The chosen models, written in `R/parameters.R`, are:
+We select the model with the lowest BIC, which penalises additional parameters more than the AIC and therefore favours parsimonious models, among the models whose residuals show no autocorrelation (Ljung-Box p ≥ 0.05). BIC chooses the ARMA orders and the form of the driver together. The chosen models, written in `R/setup.R`, are:
 
 - **Rents**: ARIMA(3,1,0) with drift, the mortgage rate (changes lagged 1 and 2 quarters) and a dummy for 2000Q4;
 - **Imported excl. oil**: ARIMA(2,1,0) with drift, euro-area goods prices in CHF (change lagged 1 quarter), a dummy for 2009Q1–2016Q4 and a dummy for 2011Q4;
@@ -517,43 +529,13 @@ tibble(long_run = c("constant", "constant + trend"),
 
 With a constant only, the Engle-Granger test does not reject (−3.18 vs −3.74): without the trend there is no stable long-run relation. With a trend, it rejects clearly (−5.87 vs −4.10): oil products, Brent and USD are cointegrated.
 
-### Johansen trace test (system approach, robustness check)
-
-```{r}
-# r = number of cointegrating relations; reject "r = 0" if stat > critical value.
-# K = 2 lags in levels, trend in the cointegrating relation.
-johansen <- ca.jo(oil[, c("oil", "brent", "usd")], type = "trace",
-                  ecdet = "trend", K = 2, spec = "transitory")
-cbind(stat = round(johansen@teststat, 2), johansen@cval)
-```
-
-The trace test rejects r = 0 at 5 % (44.14 \> 42.44) and does not reject r ≤ 1 (17.03 \< 25.32). Both tests therefore find exactly one cointegrating relation.
-
 ### Are Brent and USD exogenous?
 
 ```{r}
-# The single-equation ECM treats Brent and USD as given. Two checks:
-# (a) Loadings of the VECM: alpha measures how strongly each variable
-#     adjusts to the long-run gap. Only oil products should adjust, i.e.
-#     alpha should be significant for oil and not for Brent or USD.
-#     H0 (per equation) = alpha = 0.
-vecm <- summary(cajorls(johansen, r = 1)$rlm)   # one regression per variable
-loadings <- tibble()
-for (eq in names(vecm)) {
-  row <- vecm[[eq]]$coefficients["ect1", ]     # estimate, s.e., t, p of alpha
-  loadings <- bind_rows(loadings, tibble(equation  = eq,
-                                         estimate  = row[["Estimate"]],
-                                         std_error = row[["Std. Error"]],
-                                         t         = row[["t value"]],
-                                         p_value   = row[["Pr(>|t|)"]]))
-}
-loadings %>%
-  mutate(across(where(is.double), ~ round(.x, 3))) %>%
-  as.data.frame()
-
-# (b) No feedback: past changes in oil product prices do not help predict
-#     Brent or USD (Granger causality, 4 lags = one year).
-#     H0 = oil products do not Granger-cause the driver.
+# The single-equation ECM treats Brent and USD as given. Check: no feedback,
+# past changes in oil product prices do not help predict Brent or USD
+# (Granger causality, 4 lags = one year).
+# H0 = oil products do not Granger-cause the driver.
 oil_diff <- tibble(d_oil   = diff(oil$oil),
                    d_brent = diff(oil$brent),
                    d_usd   = diff(oil$usd))
@@ -563,10 +545,7 @@ tibble(driver  = c("Brent", "USD"),
        p_value = round(c(granger_brent$`Pr(>F)`[2], granger_usd$`Pr(>F)`[2]), 3))
 ```
 
-The single-equation ECM assumes that the drivers do not depend on Swiss oil product prices. Both checks support this:
-
-- Loadings: in the Johansen VECM, only oil products adjust to the long-run gap. Their loading is −0.45 and significant (t = −2.5, p = 0.01), while the loadings of Brent (−0.08, p = 0.87) and USD (0.07, p = 0.55) are close to zero and not significant.
-- No feedback: past oil product inflation does not Granger-cause Brent (p = 0.33) or USD (p = 0.26).
+The single-equation ECM assumes that the drivers do not depend on Swiss oil product prices. The test supports this: past oil product inflation does not Granger-cause Brent (p = 0.33) or USD (p = 0.26).
 
 We therefore treat Brent and USD as exogenous and estimate a single equation for oil products.
 
@@ -597,16 +576,7 @@ for (i in 1:4) {
   ecm_data[[paste0("d_usd_l",   i)]] <- lag(ecm_data$d_usd,   i)
 }
 
-# ECM formula with L lags, e.g. L = 1:
-#   d_oil ~ ect_l1 + d_brent + d_usd + d_oil_l1 + d_brent_l1 + d_usd_l1
-ecm_formula <- function(L) {
-  terms <- "d_oil ~ ect_l1 + d_brent + d_usd"
-  for (i in seq_len(L)) {
-    terms <- paste0(terms, " + d_oil_l", i, " + d_brent_l", i, " + d_usd_l", i)
-  }
-  as.formula(terms)
-}
-
+# ECM formula with L lags: ecm_formula() in R/functions_models.R
 # 0 to 4 lags, all on the same sample (lose the first 5 quarters), so that
 # BIC is comparable. Lower BIC = better.
 ecm_sample <- ecm_data[6:nrow(ecm_data), ]
@@ -619,7 +589,7 @@ for (L in 0:4) {
     alpha   = coef(fit)[["ect_l1"]],
     t_alpha = summary(fit)$coefficients["ect_l1", "t value"],
     r2      = summary(fit)$r.squared,
-    lb_p    = Box.test(residuals(fit), lag = 8, type = "Ljung-Box")$p.value))
+    lb_p    = ljung_box(residuals(fit), 8)[["p"]]))
 }
 ecm_lags %>%
   mutate(across(where(is.double), ~ round(.x, 3))) %>%

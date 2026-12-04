@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code quiz: Swiss CPI bottom-up forecast</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+<style>
+:root {
+  --bg: #f7f7f5; --panel: #ffffff; --text: #1f2328; --muted: #6a737d; --line: #e3e3df;
+  --accent: #2b6cb0; --accent-soft: #e8f0fa; --code-bg: #fbfbfa;
+  --ok: #2f855a; --mid: #c27c0e; --bad: #c53030; --todo: #cbd5e0;
+  --kw: #8250df; --str: #0a7d32; --num: #b35900; --com: #8a8f98; --fn: #1f5fbf;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15171a; --panel: #1d2024; --text: #e6e6e6; --muted: #9aa3ad; --line: #30353b;
+    --accent: #63a4ff; --accent-soft: #1f2f45; --code-bg: #181b1f;
+    --ok: #48bb78; --mid: #ecc94b; --bad: #fc8181; --todo: #4a5568;
+    --kw: #c39bff; --str: #7ee2a8; --num: #f6ad55; --com: #7b838d; --fn: #79b8ff;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+       background: var(--bg); color: var(--text); display: flex; height: 100vh; overflow: hidden; }
+aside { width: 330px; min-width: 330px; background: var(--panel); border-right: 1px solid var(--line);
+        display: flex; flex-direction: column; }
+aside header { padding: 16px 16px 10px; border-bottom: 1px solid var(--line); }
+aside h1 { font-size: 16px; margin: 0 0 4px; }
+.sub { color: var(--muted); font-size: 12.5px; }
+.bar { height: 7px; border-radius: 4px; background: var(--line); overflow: hidden; margin: 10px 0 6px; display: flex; }
+.bar span { display: block; height: 100%; }
+.stats { font-size: 12.5px; color: var(--muted); display: flex; gap: 12px; flex-wrap: wrap; }
+.stats b { color: var(--text); }
+#list { overflow-y: auto; flex: 1; padding: 6px 0 20px; }
+.sec { font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+       padding: 12px 16px 4px; font-weight: 600; }
+.item { display: flex; align-items: flex-start; gap: 8px; padding: 5px 16px; cursor: pointer; font-size: 13.5px; }
+.item:hover { background: var(--accent-soft); }
+.item.active { background: var(--accent-soft); font-weight: 600; }
+.item.hidden { display: none; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--todo); flex: none; margin-top: 6px; }
+.dot.ok { background: var(--ok); } .dot.mid { background: var(--mid); } .dot.bad { background: var(--bad); }
+main { flex: 1; overflow-y: auto; }
+.toolbar { position: sticky; top: 0; background: var(--bg); padding: 12px 28px; display: flex; gap: 10px;
+           align-items: center; border-bottom: 1px solid var(--line); z-index: 2; flex-wrap: wrap; }
+.toolbar .grow { flex: 1; }
+select, button { font: inherit; font-size: 13.5px; border: 1px solid var(--line); background: var(--panel);
+                 color: var(--text); border-radius: 6px; padding: 6px 11px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.card { max-width: 980px; margin: 22px auto 60px; padding: 0 28px; }
+.meta { color: var(--muted); font-size: 12.5px; margin-bottom: 2px; }
+h2 { margin: 0 0 14px; font-size: 21px; }
+.code { background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-bottom: 18px; }
+.code .file { font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 7px 12px;
+              border-bottom: 1px solid var(--line); color: var(--muted); display: flex; justify-content: space-between; }
+.code pre { margin: 0; padding: 8px 0; overflow-x: auto; font: 12.8px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.ln { display: inline-block; width: 46px; padding-right: 12px; text-align: right; color: var(--muted);
+      user-select: none; opacity: .7; }
+.c { color: var(--com); font-style: italic; } .s { color: var(--str); } .n { color: var(--num); }
+.k { color: var(--kw); font-weight: 600; } .f { color: var(--fn); }
+.box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 18px; margin-bottom: 14px; }
+.box h3 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.box.q { border-left: 4px solid var(--accent); }
+.box.a { border-left: 4px solid var(--ok); }
+.box p:first-of-type { margin-top: 0; } .box p:last-child { margin-bottom: 0; }
+.box code, .box .mono { font: 12.8px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--accent-soft);
+                        padding: 1px 4px; border-radius: 4px; }
+textarea { width: 100%; min-height: 110px; font: inherit; font-size: 14px; padding: 10px 12px; border-radius: 8px;
+           border: 1px solid var(--line); background: var(--panel); color: var(--text); resize: vertical; }
+.row { display: flex; gap: 10px; align-items: center; margin: 12px 0 16px; flex-wrap: wrap; }
+.hint { color: var(--muted); font-size: 12.5px; }
+.grade button.ok { border-color: var(--ok); color: var(--ok); }
+.grade button.mid { border-color: var(--mid); color: var(--mid); }
+.grade button.bad { border-color: var(--bad); color: var(--bad); }
+.grade button.sel { color: #fff; }
+.grade button.ok.sel { background: var(--ok); } .grade button.mid.sel { background: var(--mid); }
+.grade button.bad.sel { background: var(--bad); }
+.nav { display: flex; justify-content: space-between; margin-top: 26px; }
+.empty { color: var(--muted); padding: 40px 0; text-align: center; }
+</style>
+</head>
+<body>
+<aside>
+  <header>
+    <h1>Code quiz: CPI bottom-up forecast</h1>
+    <div class="sub">Questions on our whole code, excerpts taken from the current files.</div>
+    <div class="bar"><span id="b-ok" style="background:var(--ok)"></span><span id="b-mid" style="background:var(--mid)"></span><span id="b-bad" style="background:var(--bad)"></span></div>
+    <div class="stats" id="stats"></div>
+  </header>
+  <div id="list"></div>
+</aside>
+<main>
+  <div class="toolbar">
+    <select id="filter">
+      <option value="all">All questions</option>
+      <option value="todo">Not answered yet</option>
+      <option value="weak">To review (partly / missed)</option>
+    </select>
+    <select id="section"><option value="">All sections</option></select>
+    <span class="grow"></span>
+    <button id="shuffle" title="Random order within the current filter">Shuffle</button>
+    <button id="reset" title="Delete all grades and notes">Reset</button>
+  </div>
+  <div class="card" id="card"></div>
+</main>
+<script>
+const DATA = /*__DATA__*/[];
+const KEY = "code-quiz-cpi-bottom-up-v1";
+
+// Progress is saved in the browser (localStorage); if storage is blocked, it is kept for this visit only
+let state = {};                 // id -> {g: "ok"|"mid"|"bad", note: ""}
+try { state = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) {}
+let order = DATA.map((_, i) => i);
+let current = 0;                // position in `order`
+let revealed = false;
+
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} };
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+// Small R highlighter: comments, strings, numbers, keywords, function names
+const KW = new Set(["function","if","else","for","in","while","return","next","break","TRUE","FALSE",
+                    "NULL","NA","NA_real_","NA_character_","Inf","NaN","repeat"]);
+function highlight(line) {
+  const re = /(#.*$)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`)|(\b\d+(?:\.\d+)?(?:e-?\d+)?L?\b)|([A-Za-z_.][A-Za-z0-9_.]*)(\s*\()?/g;
+  let out = "", last = 0, m;
+  while ((m = re.exec(line)) !== null) {
+    out += esc(line.slice(last, m.index));
+    if (m[1]) out += `<span class="c">${esc(m[1])}</span>`;
+    else if (m[2]) out += `<span class="s">${esc(m[2])}</span>`;
+    else if (m[3]) out += `<span class="n">${esc(m[3])}</span>`;
+    else if (m[4]) {
+      if (KW.has(m[4])) out += `<span class="k">${esc(m[4])}</span>` + esc(m[5] || "");
+      else if (m[5]) out += `<span class="f">${esc(m[4])}</span>` + esc(m[5]);
+      else out += esc(m[4]);
+    }
+    last = re.lastIndex;
+    if (m[0].length === 0) re.lastIndex++;
+  }
+  return out + esc(line.slice(last));
+}
+
+function visible(i) {
+  const d = DATA[i], g = (state[d.id] || {}).g;
+  const f = document.getElementById("filter").value;
+  const s = document.getElementById("section").value;
+  if (s && d.sec !== s) return false;
+  if (f === "todo") return !g;
+  if (f === "weak") return g === "mid" || g === "bad";
+  return true;
+}
+
+function renderStats() {
+  const n = DATA.length;
+  const c = {ok: 0, mid: 0, bad: 0};
+  DATA.forEach(d => { const g = (state[d.id] || {}).g; if (g) c[g]++; });
+  ["ok", "mid", "bad"].forEach(k => document.getElementById("b-" + k).style.width = (100 * c[k] / n) + "%");
+  document.getElementById("stats").innerHTML =
+    `<span><b>${c.ok + c.mid + c.bad}</b>/${n} answered</span><span style="color:var(--ok)">✓ ${c.ok}</span>` +
+    `<span style="color:var(--mid)">~ ${c.mid}</span><span style="color:var(--bad)">✗ ${c.bad}</span>`;
+}
+
+function renderList() {
+  const list = document.getElementById("list");
+  list.innerHTML = "";
+  let lastSec = null;
+  order.forEach((i, pos) => {
+    const d = DATA[i];
+    if (!visible(i)) return;
+    if (d.sec !== lastSec) {
+      const h = document.createElement("div"); h.className = "sec"; h.textContent = d.sec; list.appendChild(h);
+      lastSec = d.sec;
+    }
+    const el = document.createElement("div");
+    el.className = "item" + (pos === current ? " active" : "");
+    const g = (state[d.id] || {}).g || "";
+    el.innerHTML = `<span class="dot ${g}"></span><span>${esc(d.title)}</span>`;
+    el.onclick = () => { current = pos; revealed = false; render(); };
+    list.appendChild(el);
+  });
+  const act = list.querySelector(".active");
+  if (act) act.scrollIntoView({block: "nearest"});
+}
+
+function renderCard() {
+  const card = document.getElementById("card");
+  const vis = order.filter(i => visible(i));
+  if (vis.length === 0) { card.innerHTML = `<div class="empty">No question matches this filter.</div>`; return; }
+  if (!visible(order[current])) current = order.indexOf(vis[0]);
+  const d = DATA[order[current]];
+  const st = state[d.id] || {};
+  const k = vis.indexOf(order[current]) + 1;
+  const code = d.code.map((l, j) => `<span class="ln">${d.from + j}</span>${highlight(l)}`).join("\n");
+  card.innerHTML = `
+    <div class="meta">${esc(d.sec)} · question ${k} of ${vis.length}</div>
+    <h2>${esc(d.title)}</h2>
+    ${d.code.length ? `<div class="code"><div class="file"><span>${esc(d.file)}</span><span>lines ${d.from}–${d.to}</span></div><pre>${code}</pre></div>` : ""}
+    <div class="box q"><h3>Question</h3>${d.q}</div>
+    <textarea id="note" placeholder="Write your answer here first (saved in this browser)...">${esc(st.note || "")}</textarea>
+    <div class="row">
+      <button class="primary" id="reveal">${revealed ? "Hide answer" : "Reveal answer"}</button>
+      <span class="hint">Ctrl/⌘ + Enter: reveal · ← → : previous / next</span>
+    </div>
+    <div id="answer" style="display:${revealed ? "block" : "none"}">
+      <div class="box a"><h3>Model answer</h3>${d.a}</div>
+      <div class="row grade">
+        <span class="hint">How did you do?</span>
+        <button class="ok ${st.g === "ok" ? "sel" : ""}" data-g="ok">✓ Got it</button>
+        <button class="mid ${st.g === "mid" ? "sel" : ""}" data-g="mid">~ Partly</button>
+        <button class="bad ${st.g === "bad" ? "sel" : ""}" data-g="bad">✗ Missed it</button>
+      </div>
+    </div>
+    <div class="nav"><button id="prev">← Previous</button><button id="next">Next →</button></div>`;
+  document.getElementById("note").oninput = e => { state[d.id] = {...(state[d.id] || {}), note: e.target.value}; save(); };
+  document.getElementById("reveal").onclick = toggle;
+  document.getElementById("prev").onclick = () => move(-1);
+  document.getElementById("next").onclick = () => move(1);
+  card.querySelectorAll(".grade button").forEach(b => b.onclick = () => {
+    state[d.id] = {...(state[d.id] || {}), g: b.dataset.g}; save(); move(1, true);
+  });
+  if (window.renderMathInElement) {
+    renderMathInElement(card, {delimiters: [{left: "\\[", right: "\\]", display: true},
+                                            {left: "\\(", right: "\\)", display: false}],
+                               throwOnError: false});
+  }
+}
+
+function render() { renderStats(); renderList(); renderCard(); document.querySelector("main").scrollTop = 0; }
+function toggle() { revealed = !revealed; renderCard(); if (revealed) document.getElementById("answer").scrollIntoView({behavior: "smooth", block: "nearest"}); }
+function move(step, afterGrade) {
+  const vis = order.filter(i => visible(i) || (afterGrade && i === order[current]));
+  let k = vis.indexOf(order[current]) + step;
+  if (k < 0) k = 0;
+  if (k >= vis.length) k = vis.length - 1;
+  current = order.indexOf(vis[k]);
+  revealed = false;
+  render();
+}
+
+document.getElementById("filter").onchange = () => { revealed = false; render(); };
+document.getElementById("section").onchange = () => { revealed = false; render(); };
+document.getElementById("shuffle").onclick = () => {
+  for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+  current = 0; revealed = false; render();
+};
+document.getElementById("reset").onclick = () => {
+  if (confirm("Delete all grades and notes?")) { state = {}; save(); order = DATA.map((_, i) => i); current = 0; render(); }
+};
+document.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); toggle(); return; }
+  if (e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT") return;
+  if (e.key === "ArrowRight") move(1);
+  if (e.key === "ArrowLeft") move(-1);
+});
+[...new Set(DATA.map(d => d.sec))].forEach(s => {
+  const o = document.createElement("option"); o.value = s; o.textContent = s;
+  document.getElementById("section").appendChild(o);
+});
+window.addEventListener("load", render);
+render();
+</script>
+</body>
+</html>

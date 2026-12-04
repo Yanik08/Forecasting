@@ -53,7 +53,7 @@ notes <- paste0(
   table$n[nrow(table)], " at H = ", nrow(table), "). ",
   "Columns 2 and 4: ratios of mean squared and mean absolute forecast errors, model over benchmark ",
   "(values $<$ 1.00 denote model outperformance). ",
-  "DM: Diebold-Mariano statistic with the Harvey-Leybourne-Newbold correction (negative: model more accurate). ",
+  "DM: Diebold-Mariano statistic, Newey-West long-run variance with $H-1$ lags, standard normal (negative: model more accurate). ",
   "MZ: Mincer-Zarnowitz Wald statistic, $H_0$: $a = 0$, $b = 1$ in actual $= a + b\\,$forecast. ",
   "Unbias: $t$-statistic of the mean forecast error. ",
   "Strong Eff: Wald statistic, $H_0$: the forecast, current inflation, the y-o-y change in Brent and ",

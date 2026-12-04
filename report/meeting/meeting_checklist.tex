@@ -1,0 +1,103 @@
+% Meeting checklist -- objectives for the next meeting with the professor.
+% Interactive PDF: each objective has a checkbox that can be ticked in the
+% PDF viewer (Preview, Acrobat). When an objective is finished, set its
+% status below to true and recompile: the box is then ticked, the row is
+% marked "Done" and the link to its document becomes active.
+\documentclass[10pt,a4paper,landscape]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1.4cm]{geometry}
+\usepackage{array,tabularx,booktabs,xcolor,pifont}
+\usepackage{ifthen}
+\usepackage[hidelinks]{hyperref}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\definecolor{accent}{HTML}{2B6CB0}
+\definecolor{ok}{HTML}{2F855A}
+\definecolor{todo}{HTML}{A0AEC0}
+
+% ---- Status of each objective: true = finished --------------------------
+\def\doneI{false}     % 1. Density forecast for the aggregate
+\def\doneII{false}    % 2. Out-of-sample density forecast
+\def\doneIII{false}   % 3. Evaluation tests
+\def\doneIV{false}    % 4. External drivers
+\def\doneV{false}     % 5. Spaghetti charts
+\def\doneVI{false}    % 6. Normality check
+\def\doneVII{false}   % 7. Pyramid outline
+% ---------------------------------------------------------------------------
+
+% Checkbox (clickable in the PDF), ticked if the objective is finished
+% (wrapped in a box of fixed height, so that the field does not stretch to the row)
+\newcommand{\tickbox}[2]{\raisebox{-0.25em}{\hbox{\CheckBox[name=#1, width=1.1em, height=1.1em, bordercolor=accent,
+  checkboxsymbol=\ding{52}, color=ok, checked=#2]{}}}}
+% Status label and document link
+\newcommand{\status}[1]{\ifthenelse{\equal{#1}{true}}%
+  {\textcolor{ok}{\textbf{\ding{51} Done}}}{\textcolor{todo}{\textbf{To do}}}}
+\newcommand{\doc}[2]{\ifthenelse{\equal{#1}{true}}%
+  {\href{run:./#2}{\textcolor{accent}{\underline{\texttt{#2}}}}}{\textcolor{todo}{\texttt{#2}}}}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\renewcommand{\arraystretch}{1.35}
+
+\begin{document}
+\begin{Form}
+
+{\LARGE\bfseries\color{accent} Objectives for the next meeting}\\[0.3em]
+{\small Swiss CPI inflation forecast 2026Q4--2029Q3 \quad$\cdot$\quad Martin Sinishta, Yanik Bittel, Evan Weihs
+\quad$\cdot$\quad Tick a box when the objective and its document are finished.}
+
+\vspace{0.8em}
+\begin{tabularx}{\textwidth}{c c L{4.2cm} X X L{3.6cm}}
+\toprule
+& \textbf{\#} & \textbf{Objective} & \textbf{What we already have} & \textbf{What still needs to be done} & \textbf{Document / status} \\
+\midrule
+
+\tickbox{obj1}{\doneI} & 1 & \textbf{Density forecast for the aggregate} &
+Gaussian density from 5\,000 simulated paths with correlated shocks (05, section 2); 68\,\% and 90\,\% bands, median, probability of staying in 0--2\,\% (89--92\,\% from mid-2027); fan chart. &
+Caveats: no parameter or seasonal uncertainty, slightly fat tails. Show the band width against the out-of-sample RMSE. &
+\doc{\doneI}{01\_density\_forecast.pdf}\newline\status{\doneI} \\
+\midrule
+
+\tickbox{obj2}{\doneII} & 2 & \textbf{Out-of-sample density forecast} &
+Point forecasts at 55 past origins (06); out-of-sample errors by horizon. &
+Density from the variance of the out-of-sample errors (course 2.5.2~II); coverage of the 68\,\% and 90\,\% bands; PIT histogram and uniformity test (course 3.2). &
+\doc{\doneII}{02\_oos\_density.pdf}\newline\status{\doneII} \\
+\midrule
+
+\tickbox{obj3}{\doneIII} & 3 & \textbf{Evaluation tests}: weak and strong efficiency, unbiasedness, Mincer--Zarnowitz &
+All tests with statistics and p-values (06, section 3); report table \texttt{eval\_table.pdf}. &
+Interpret strong efficiency (long horizons, small-sample HAC, Brent at h\,=\,1--2) and weak efficiency (h\,=\,4--6, 8, 9) in 06 and on a slide. &
+\doc{\doneIII}{03\_evaluation\_tests.pdf}\newline\status{\doneIII} \\
+\midrule
+
+\tickbox{obj4}{\doneIV} & 4 & \textbf{Presentation of the external drivers} &
+Drivers built (02), selected by BIC (03, section 5), interpreted (04, section 2); before/after comparison table. &
+Short presentation: economic rationale, chosen form, effect on fit, normality and evaluation. Replace the outdated drivers handout. &
+\doc{\doneIV}{04\_external\_drivers.pdf}\newline\status{\doneIV} \\
+\midrule
+
+\tickbox{obj5}{\doneV} & 5 & \textbf{New spaghetti charts} &
+Headline spaghetti chart regenerated with drivers and dummies (06). &
+Decide the comparison: before/after the drivers, AR(1) benchmark, or one chart per block. &
+\doc{\doneV}{05\_spaghetti\_charts.pdf}\newline\status{\doneV} \\
+\midrule
+
+\tickbox{obj6}{\doneVI} & 6 & \textbf{Normality check} of the ARIMA models with external variables &
+Jarque-Bera: rents 0.049, imported 0.43, domestic 0.037 (04); without and with outlier dummies (03); no ARCH. &
+Q-Q plots or histograms per block; what borderline normality means for the density bands (link to objective 2). &
+\doc{\doneVI}{06\_normality.pdf}\newline\status{\doneVI} \\
+\midrule
+
+\tickbox{obj7}{\doneVII} & 7 & \textbf{Pyramid outline} (Minto principle) &
+-- &
+Key message and supporting arguments: block forecasts and drivers, density and risks, evaluation. Written last, with the final numbers. &
+\doc{\doneVII}{07\_pyramid\_outline.pdf}\newline\status{\doneVII} \\
+\bottomrule
+\end{tabularx}
+
+\vspace{0.6em}
+{\footnotesize Documents are saved next to this file, in \texttt{report/meeting/}. Their links become active once the objective is marked as done.}
+
+\end{Form}
+\end{document}

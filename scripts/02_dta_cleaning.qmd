@@ -7,11 +7,12 @@ editor: visual
 # Data Cleaning and preprocessing
 
 ```{r setup}
-source(here::here("Scripts", "01_load_data.R"))
+# Packages, functions and settings are loaded by 01, which reads the raw data
+source(here::here("scripts", "01_load_data.R"))
 
 # Folder for the cleaned series
-clean_dir <- here::here("DTA_CLEAN")
-dir.create(clean_dir, showWarnings = FALSE)
+clean_dir <- here("data", "processed")
+dir.create(clean_dir, recursive = TRUE, showWarnings = FALSE)
 ```
 
 In this quarto doc. we will be cleaning each data separately and turning them each into quartlery data.
@@ -568,7 +569,7 @@ reference_rate %>%
 
 # External drivers of the ARIMA blocks
 
-We build the quarterly external drivers of the three ARIMA blocks and save them in `DTA_CLEAN/drivers.csv`:
+We build the quarterly external drivers of the three ARIMA blocks and save them in `data/processed/drivers.csv`:
 
 1.  **Mortgage rate** (for rents): the rate to which rents are legally tied.
 2.  **Euro-area HICP** (for domestic goods excl. rents): euro-area consumer price inflation.
@@ -592,14 +593,8 @@ reference_monthly <- tibble(date = seq(as.Date("2008-10-01"), max(variable_mortg
   mutate(reference_rate = map_dbl(date, \(d)
            tail(reference_rate$reference_rate[reference_rate$valid_from <= d], 1)))
 
-# Quarterly averages of both series (complete quarters only)
-to_quarterly <- function(data, col) {
-  data %>%
-    group_by(date = floor_date(date, "quarter")) %>%
-    summarise(value = mean(.data[[col]]), n_months = n(), .groups = "drop") %>%
-    filter(n_months == 3) %>%
-    select(date, value)
-}
+# Quarterly averages of both series (complete quarters only, to_quarterly()
+# in R/functions_data.R)
 variable_q  <- to_quarterly(variable_mortgage, "variable_mortgage_rate")
 reference_q <- to_quarterly(reference_monthly, "reference_rate")
 

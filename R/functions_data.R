@@ -1,5 +1,18 @@
-# Helper functions --------------------------------------------------------
-# Used by scripts/01_load_data.R.
+# Data functions -------------------------------------------------------------
+# Download and read the raw files (scripts/01_load_data.R), build quarterly
+# series (scripts/02_dta_cleaning.R) and load the cleaned data used by the
+# models (scripts/03 to 06).
+#
+# Notation: y = 100 * log(index), so diff(y) is quarter-on-quarter inflation
+# in % and y_t - y_{t-4} is year-on-year inflation in % (log approximation).
+
+
+# Raw files ------------------------------------------------------------------
+
+# Path of a raw file, and whether it must be downloaded: only if it is not in
+# data/raw/ yet, or if refresh_raw = TRUE (set in R/setup.R).
+raw <- function(file) here("data", "raw", file)
+needs_download <- function(file) refresh_raw || !file.exists(raw(file))
 
 # Download `url` to `dest` exactly as the source serves it (raw, untouched)
 # and record it in download_log.csv next to the file (file, source, url,
@@ -7,7 +20,7 @@
 download_raw <- function(url, dest, source) {
   message("Downloading: ", basename(dest))
   # Some servers refuse requests that don't look like a browser (SECO) or
-  # break over HTTP/2 (FRED), so we send a browser user agent and use HTTP/1.1
+  # break over HTTP/2, so we send a browser user agent and use HTTP/1.1
   # (http_version = 2 is curl's code for HTTP/1.1).
   handle <- curl::new_handle(useragent = "Mozilla/5.0", http_version = 2,
                              failonerror = TRUE)
@@ -54,6 +67,14 @@ snb_url <- function(cube, from, dim_sel = NULL) {
   url <- paste0("https://data.snb.ch/api/cube/", cube, "/data/csv/en?fromDate=", from)
   if (!is.null(dim_sel)) url <- paste0(url, "&dimSel=", dim_sel)
   url
+}
+
+# Eurostat API: CSV link (SDMX-CSV) for a dataset. key picks the series,
+# one value per dimension separated by "." and alternatives by "+", e.g.
+# "M.I25.TOTAL.EA" = monthly, index 2025 = 100, all items, euro area.
+eurostat_url <- function(dataset, key) {
+  paste0("https://ec.europa.eu/eurostat/api/dissemination/sdmx/2.1/data/", dataset, "/",
+         key, "?format=SDMX-CSV&compressed=false")
 }
 
 # SNB CSV files start with 2 metadata lines (cube id, publishing date) and a
@@ -127,4 +148,81 @@ read_cpi_weights <- function(path, sheet) {
     dplyr::distinct() |>                       # Total and main groups are repeated
                                                # above the special aggregates
     dplyr::relocate(year, .after = basket)
+}
+
+# Rates are mostly text like "1,25 %", but when the table was copied Excel
+# turned whole numbers like "2 %" into the number 0.02. Both become 1.25, 2, ...
+percent <- function(x) {
+  out <- parse_number(x, locale = locale(decimal_mark = ","))
+  plain <- !str_detect(x, "%")
+  out[plain] <- as.numeric(x[plain]) * 100
+  out
+}
+
+
+# Cleaning -------------------------------------------------------------------
+
+# Quarterly averages of a monthly series (complete quarters only)
+to_quarterly <- function(data, col) {
+  data %>%
+    group_by(date = floor_date(date, "quarter")) %>%
+    summarise(value = mean(.data[[col]]), n_months = n(), .groups = "drop") %>%
+    filter(n_months == 3) %>%
+    select(date, value)
+}
+
+
+# Data for the models --------------------------------------------------------
+
+log100 <- function(x) 100 * log(x)
+
+# Quarterly data from `start`, with the block weights (in % of the basket),
+# the external drivers and the log variables used by the models.
+load_quarterly <- function(start) {
+  # Weights: one row per year (published from 2016, recovered before), joined
+  # by year. We take them from cpi_weights_full.csv rather than from
+  # quarterly_data.csv, because the cleaning notebook writes
+  # quarterly_data.csv without weight columns.
+  weights <- read_csv(here("data", "processed", "cpi_weights_full.csv"), show_col_types = FALSE)
+  weights <- select(weights, year, w_rent, w_oil, w_domestic, w_imported)
+
+  # External drivers of the ARIMA blocks (built in 02_dta_cleaning.R), with
+  # their lagged levels x_l1, ..., x_l4. The lags are computed on the full
+  # driver series before the sample is cut, so that the first quarters of the
+  # sample have their lags.
+  drivers <- read_csv(here("data", "processed", "drivers.csv"), show_col_types = FALSE)
+  drivers <- arrange(drivers, date)
+  for (v in c("mortgage_rate", "hicp_ea", "ea_goods_chf")) {
+    for (k in 1:4) {
+      drivers[[paste0(v, "_l", k)]] <- lag(drivers[[v]], k)
+    }
+  }
+
+  data <- read_csv(here("data", "processed", "quarterly_data.csv"), show_col_types = FALSE)
+  data %>%
+    select(-starts_with("w_")) %>%
+    mutate(year = year(date)) %>%
+    left_join(weights, by = "year") %>%
+    left_join(drivers, by = "date") %>%
+    filter(date >= start) %>%
+    arrange(date) %>%
+    # Block weights: imported excl. oil = imported - oil, domestic excl.
+    # rents = domestic - rents (all oil is imported, all rents are domestic)
+    mutate(w_imp_xoil  = w_imported - w_oil,
+           w_dom_xrent = w_domestic - w_rent,
+           y_cpi       = log100(cpi_total),
+           y_oil       = log100(cpi_oil),
+           y_rent      = log100(cpi_rent),
+           y_imp_xoil  = log100(cpi_imp_xoil),
+           y_dom_xrent = log100(cpi_dom_xrent),
+           y_brent     = log100(brent_usd),       # Brent, USD per barrel
+           y_usd       = log100(chf_per_usd),     # CHF per USD
+           pi_cpi      = y_cpi - lag(y_cpi, 4))   # headline y-y inflation, %
+}
+
+# Block weights of the last observed year, as a named vector
+latest_weights <- function(hist) {
+  last <- hist[nrow(hist), ]
+  c(oil = last$w_oil, rent = last$w_rent,
+    imp_xoil = last$w_imp_xoil, dom_xrent = last$w_dom_xrent)
 }

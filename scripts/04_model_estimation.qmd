@@ -8,7 +8,7 @@
 
 # Model estimation
 
-This file follows `03_descriptive_analysis.qmd`. We estimate the four block models chosen in 03 (written in `R/parameters.R`) on the full sample, interpret their coefficients and check their residuals. Everything here is **in-sample**: the parameters are estimated once on 2000Q1–2026Q3.
+This file follows `03_descriptive_analysis.qmd`. We estimate the four block models chosen in 03 (written in `R/setup.R`) on the full sample, interpret their coefficients and check their residuals. Everything here is **in-sample**: the parameters are estimated once on 2000Q1–2026Q3.
 
 The steps are:
 
@@ -18,17 +18,11 @@ The steps are:
 4.  **Check of the forecast recursion**: our own forecast code gives the same numbers as R.
 5.  **Re-aggregation check**: the four blocks rebuild headline CPI.
 
-All functions used here (`fit_blocks()`, `arima_paths()`, ...) are in `R/models.R`, so that 04, 05 and 06 estimate exactly the same models.
+All functions used here (`fit_blocks()`, `arima_paths()`, ...) are in `R/functions_models.R` and `R/functions_forecast.R`, so that 04, 05 and 06 estimate exactly the same models.
 
 ```{r setup}
-# Packages
-library(here)
-library(tidyverse)
-library(tseries)    # jarque.bera.test()
-
-# Parameters (models, samples) and shared functions
-source(here("R", "parameters.R"))
-source(here("R", "models.R"))
+# Packages, functions and settings (models, samples, horizon)
+source(here::here("R", "setup.R"))
 dir.create(here("output"), showWarnings = FALSE)
 
 # Quarterly data from 2000Q1, with logs x 100, the block weights and the drivers
@@ -41,7 +35,7 @@ nrow(q)
 
 ```{r}
 # X-13 on each block, then the ARIMAs and the ECM on the adjusted series.
-# fit_blocks() is the same function used by 05 (forecast) and 06 (evaluation).
+# fit_blocks() is the same function used by 05 (evaluation) and 06 (forecast).
 fits <- fit_blocks(q, fcst_horizon, arima_specs)
 
 arima_fits <- fits$arima                            # rents, imported, domestic
@@ -79,9 +73,9 @@ for (b in names(arima_fits)) {
   k <- arima_fits[[b]]$arma[1] + arima_fits[[b]]$arma[2]   # number of AR and MA terms
   diagnostics <- bind_rows(diagnostics, tibble(
     block         = b,
-    ljung_box_p   = Box.test(e, lag = 8, type = "Ljung-Box", fitdf = k)$p.value,
+    ljung_box_p   = ljung_box(e, 8, fitdf = k)[["p"]],
     jarque_bera_p = jarque.bera.test(e)$p.value,
-    arch_p        = Box.test(e^2, lag = 4, type = "Ljung-Box")$p.value))
+    arch_p        = ljung_box(e^2, 4)[["p"]]))
 }
 diagnostics %>%
   mutate(across(where(is.double), ~ round(.x, 3))) %>%
@@ -97,9 +91,9 @@ Each block has an external driver and an outlier dummy; imported goods also have
 - **Imported excl. oil, ARIMA(2,1,0) with euro-area goods prices in CHF (lag 1).** A 1 % rise of euro-area goods prices in francs raises imported-goods inflation by 0.045 pp in the next quarter (t = 2.3), and the second AR term is significant (0.45, t = 5.0). The two dummies stay significant: growth was 0.43 pp lower per quarter in the strong-franc years 2009–2016 (t = −2.5), and import prices fell by 2.0 pp in 2011Q4 (t = −4.6), when the franc peaked and the SNB introduced the EUR/CHF floor. Outside these periods the drift is about zero (0.01 % per quarter).
 - **Domestic excl. rents, ARIMA(1,1,0) with euro-area inflation over the four previous quarters.** 1 pp of euro-area inflation raises domestic inflation by 0.055 pp per quarter (t = 3.7), about 0.2 pp per year, and inflation depends on its own last quarter (ar1 = 0.44, t = 4.9). The drift is not significant (0.02 % per quarter): the long-run inflation of domestic goods is explained by euro-area inflation. The dummy captures the increase of electricity tariffs in January 2023 (+0.96 pp, t = 6.8), an administered price.
 
-In the forecast the mortgage rate is held at its last value (1.25 %), and the two euro-area price indices grow at their average quarterly change since 2000 (`driver_path = "mean"` in `R/parameters.R`): about 2.2 % per year for the euro-area HICP and close to zero for euro-area goods prices in CHF, whose rise in euros has been offset by the appreciation of the franc. Holding a price level constant instead would mean zero foreign inflation over the whole horizon.
+In the forecast the mortgage rate is held at its last value (1.25 %), and the two euro-area price indices grow at their average quarterly change since 2000 (`driver_path = "mean"` in `R/setup.R`): about 2.2 % per year for the euro-area HICP and close to zero for euro-area goods prices in CHF, whose rise in euros has been offset by the appreciation of the franc. Holding a price level constant instead would mean zero foreign inflation over the whole horizon.
 
-**Residuals.** No block shows autocorrelation (Ljung-Box p = 0.88 for rents, 0.11 for imported goods and 0.24 for domestic goods) or changing variance (ARCH p ≥ 0.19). Normality is not rejected for imported goods (Jarque-Bera p = 0.43) and is at the limit for rents and domestic goods (p = 0.049 and 0.037): the residuals have slightly fat tails, so the Gaussian density forecast in 05 may somewhat understate the probability of large surprises.
+**Residuals.** No block shows autocorrelation (Ljung-Box p = 0.88 for rents, 0.11 for imported goods and 0.24 for domestic goods) or changing variance (ARCH p ≥ 0.19). Normality is not rejected for imported goods (Jarque-Bera p = 0.43) and is at the limit for rents and domestic goods (p = 0.049 and 0.037): for rents the rejection comes from skewness (0.58, kurtosis 2.84), for domestic goods from fat tails (kurtosis 4.10). The density forecast in 06 does not rely on these residuals: it uses the variance of our out-of-sample forecast errors (05).
 
 # 3. Oil ECM
 
@@ -120,9 +114,9 @@ summary(ecm$sr)$r.squared
 
 # Residual checks, as for the ARIMA blocks: Ljung-Box, Jarque-Bera and ARCH
 e_oil <- residuals(ecm$sr)
-c(ljung_box_p   = Box.test(e_oil, lag = 8, type = "Ljung-Box")$p.value,
+c(ljung_box_p   = ljung_box(e_oil, 8)[["p"]],
   jarque_bera_p = jarque.bera.test(e_oil)$p.value,
-  arch_p        = Box.test(e_oil^2, lag = 4, type = "Ljung-Box")$p.value) %>%
+  arch_p        = ljung_box(e_oil^2, 4)[["p"]]) %>%
   round(3)
 
 ecm_table <- bind_rows(
@@ -155,14 +149,14 @@ for (b in names(arima_fits)) {
 as.data.frame(check)
 ```
 
-The largest difference is of the order of 10⁻¹³, i.e. rounding error. Our forecast code therefore implements the optimal forecast correctly, and can be used for the simulated paths in 05, which `predict()` cannot produce.
+The largest difference is of the order of 10⁻¹³, i.e. rounding error. Our forecast code therefore implements the optimal forecast correctly, and is the one used for the forecasts in 05 and 06.
 
 # 5. Re-aggregation check
 
 ```{r}
 # Rebuild headline CPI from the four blocks with each year's weights, linked
 # at Q4 of the previous year, and compare y-y inflation with the published
-# headline. This is the aggregation used for the forecasts in 05.
+# headline. This is the aggregation used for the forecasts in 06.
 all_q <- load_quarterly(as.Date("1987-01-01"))
 
 # Ratio of each block to its level in Q4 of the previous year, averaged

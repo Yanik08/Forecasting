@@ -1,32 +1,29 @@
 # main.R ---------------------------------------------------------------------
 # Swiss CPI inflation forecast, 2026Q4-2029Q3 (Economic Forecasting, Project 2)
 #
-# Runs the whole project in order. Open Forecasting.Rproj, then run this file:
+# Runs the whole project in order. Open Forecasting.Rproj, then run:
 #   source("main.R")
-# All model parameters (samples, horizon, model of each block, simulations,
-# oil scenario) are in R/parameters.R. Change them there and nowhere else.
+# Packages, functions and all settings (samples, horizon, model of each
+# block, oil scenario) are in R/setup.R, which every script loads itself.
+# The functions are in R/, the steps in scripts/ (01 is an R script, 02-06
+# are Quarto notebooks).
 
-library(here)
-library(tidyverse)
+source(here::here("R", "setup.R"))
 
-# Data: what to re-run before the models
-refresh_raw  <- FALSE   # TRUE: download the latest releases into RAW_DATA/
-run_cleaning <- FALSE   # TRUE: re-run 01 and 02 (DTA_CLEAN/ is already committed)
+# TRUE: re-run 01 and 02 (data/processed/ is committed, so FALSE is enough
+# to reproduce the results)
+run_cleaning <- FALSE
 
-if (run_cleaning) {
-  source(here("Scripts", "01_load_data.R"))
-  # The cleaning is a Quarto notebook: extract its R code and run it
-  source(knitr::purl(here("Scripts", "02_dta_cleaning.qmd"),
-                     output = tempfile(fileext = ".R"), quiet = TRUE))
+# 02-06 are Quarto notebooks: run_notebook() extracts their R code with
+# knitr::purl() and runs it.
+run_notebook <- function(file) {
+  source(knitr::purl(here("scripts", file), output = tempfile(fileext = ".R"), quiet = TRUE))
 }
 
-# Estimation, forecast and evaluation are Quarto notebooks: extract their R
-# code and run it. Each one reads R/parameters.R itself. 03 (descriptive
-# analysis and model selection) is not run here: it chose the models written
-# in R/parameters.R.
-source(knitr::purl(here("Scripts", "04_model_estimation.qmd"),   # estimates and residual checks
-                   output = tempfile(fileext = ".R"), quiet = TRUE))
-source(knitr::purl(here("Scripts", "05_forecasting.qmd"),        # forecast, fan chart
-                   output = tempfile(fileext = ".R"), quiet = TRUE))
-source(knitr::purl(here("Scripts", "06_evaluation.qmd"),         # out-of-sample evaluation
-                   output = tempfile(fileext = ".R"), quiet = TRUE))
+if (run_cleaning) {
+  run_notebook("02_dta_cleaning.qmd")            # runs 01 (raw data), then the cleaning
+}
+run_notebook("03_descriptive_analysis.qmd")      # descriptive analysis, model selection
+run_notebook("04_model_estimation.qmd")          # estimates and residual checks
+run_notebook("05_evaluation.qmd")                # out-of-sample evaluation
+run_notebook("06_forecasting.qmd")               # forecast, density, fan chart
