@@ -740,3 +740,35 @@ Q(S, None, "", "", 0,
   "In-sample vs out-of-sample",
   r"""<p>Which parts of the project are in-sample and which out-of-sample, and why do we need both?</p>""",
   r"""<p>In-sample (03, 04): model selection by BIC, coefficient estimates and residual checks, all on 2000Q1–2026Q3. They tell us the models are well specified, but a good fit does not guarantee good forecasts (overfitting). Out-of-sample (05): the whole procedure re-estimated at each origin with past data only, evaluated on outcomes it did not see. This measures real forecasting performance, and its errors give the density in 06.</p>""")
+
+Q(S, None, "", "", 0,
+  "Why start in 2000?",
+  r"""<p>Why does the estimation sample start in 2000Q1 and not earlier, when the CPI is available from 1982?</p>""",
+  r"""<ul>
+<li>Different regime: inflation in 1988–1993 was four to five times higher in every block (03, section 2). The SNB introduced its current framework (price stability defined as 0–2 %) in December 1999, so 2000 is the start of the regime we forecast in.</li>
+<li>Drivers: the euro-area HICP starts in 1996 and euro-area goods prices in 1999Q4; the euro itself exists from 1999. Our imported and domestic models need them.</li>
+<li>Seasonality: the BFS records sale prices only since 2000, which changed the seasonal pattern of imported goods.</li>
+<li>Cost: 106 quarters instead of about 170. Enough for models with 5–8 parameters, and a longer sample with a different mean would bias the drift.</li>
+</ul>""")
+
+Q(S, None, "", "", 0,
+  "Why BIC rather than AIC?",
+  r"""<p>We select the orders and the driver form by BIC. Why not AIC? What would change?</p>""",
+  r"""<p>\(AIC = -2\ell + 2k\), \(BIC = -2\ell + k\ln n\). With \(n = 106\), \(\ln n = 4.66 > 2\): BIC penalises each extra parameter more and picks smaller models.</p>
+<ul>
+<li>BIC is consistent: if the true model is among the candidates, it is selected with probability 1 as \(n\to\infty\). AIC tends to overfit (selects too many lags even in large samples).</li>
+<li>For forecasting, small models are usually better out of sample: every estimated parameter adds estimation error to the forecast (course: parsimony).</li>
+<li>BIC alone is not enough: we keep only models whose residuals pass Ljung-Box (8 lags), so a too-small model with autocorrelated residuals is excluded.</li>
+<li>With AIC we would probably get longer AR orders; the out-of-sample evaluation (05) is the real test of the choice.</li>
+</ul>""")
+
+Q(S, None, "", "", 0,
+  "Why X-13 + ARIMA, not SARIMA?",
+  r"""<p>Why do we adjust with X-13 and then fit non-seasonal ARIMAs, instead of fitting a SARIMA directly on the unadjusted series?</p>""",
+  r"""<ul>
+<li>The seasonal pattern of imported goods changes over time (03, section 3.1: Q4 from +1.84 to +0.23). X-13 lets the seasonal component evolve and also detects outliers (the level shifts we model with dummies).</li>
+<li>Simpler block models: after adjustment we only choose \(p\) and \(q\) (12 candidates per driver form), and the dummies and drivers enter as plain regressors. A SARIMA \((p,1,q)(P,D,Q)_4\) adds seasonal orders to select and more parameters to estimate.</li>
+<li>X-13 is the method used by statistical offices, and it forecasts the seasonal component, which we add back because the target (y-y headline) is not adjusted. For y-y inflation the seasonal part largely cancels anyway.</li>
+<li>Rents and oil are hardly seasonal, so one approach for all four blocks is convenient: X-13 simply returns no seasonal component for rents.</li>
+<li>Cost: two steps, so the uncertainty of the adjustment is not in the ARIMA standard errors. That is why X-13 is re-run at every origin in 05: the out-of-sample errors include it. A SARIMA with seasonal differencing would also allow a changing pattern; it is a valid alternative we did not test.</li>
+</ul>""")
