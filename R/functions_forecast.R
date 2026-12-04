@@ -5,13 +5,13 @@
 #
 # All forecast functions return a matrix with one row per horizon and one
 # column per path. With zero shocks and one column we get the point forecast
-# (the optimal forecast derived in the doc).
+# (the optimal forecast).
 #   T = last observed quarter (the forecast origin), h = 1, ..., H.
 
 
 # ARIMA blocks ---------------------------------------------------------------
 
-# Optimal forecast (doc, section 3.2): iterate x forward, then cumulate back
+# Optimal forecast: iterate x forward, then cumulate back
 # to log levels. `shocks` is an h x N matrix of future eps (zeros = point
 # forecast: future shocks have expectation zero). Past values of x and of
 # the residuals stay as observed, which is why eps_T matters for h = 1 when
@@ -67,7 +67,7 @@ arima_paths <- function(fit, y, h, shocks = matrix(0, h, 1)) {
 
 # Oil ECM -------------------------------------------------------------------
 
-# The three forecast equations of the doc, iterated for h = 1, ..., H:
+# The three forecast equations, iterated for h = 1, ..., H:
 #   d_oil_{T+h} = c + alpha ect_{T+h-1} + b0 d_brent_{T+h} + ... (short run)
 #   oil_{T+h}   = oil_{T+h-1} + d_oil_{T+h}
 #   ect_{T+h}   = oil_{T+h} - b0 - b1 brent_{T+h} - b2 usd_{T+h} - delta (T+h)

@@ -134,8 +134,8 @@ The ECM is a conditional model: forecasts of oil products need paths for Brent a
 # 4. Check of the forecast recursion
 
 ```{r}
-# arima_paths() is our own implementation of the optimal forecast (doc,
-# section 3.2): future shocks set to zero, past values and shocks kept.
+# arima_paths() is our own implementation of the optimal forecast:
+# future shocks set to zero, past values and shocks kept.
 # With zero shocks it must give the same point forecast as R's predict().
 check <- tibble()
 for (b in names(arima_fits)) {

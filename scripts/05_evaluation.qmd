@@ -58,7 +58,7 @@ We use 55 forecast origins, from 2012Q4 to 2026Q2. The number of evaluated forec
 #          The standard simple benchmark for inflation forecasts.
 #   rw:    y-y inflation stays at its last observed value (random walk).
 #   mean:  sample mean of y-y inflation up to the origin (white-noise
-#          benchmark of the course). 1 - MSFE ratio against it is the
+#          benchmark). 1 - MSFE ratio against it is the
 #          predictive R-squared.
 recursive <- tibble()
 for (t in origins) {
@@ -149,7 +149,7 @@ The forecasts follow the outcome closely over the first quarters and then conver
 # 3. Absolute standards
 
 ```{r absolute-standards}
-# Tests of the course (lecture slides, section 3.1.1), by horizon.
+# Tests of absolute standards, by horizon.
 # Errors at horizon h overlap and are at least MA(h-1), so the regression
 # tests use Newey-West (HAC) standard errors with h-1 lags (newey_west() and
 # wald_hac() in R/functions_evaluation.R).
@@ -234,7 +234,7 @@ ggsave(here("figures", "error_variance_by_h.png"), variance_chart,
 # Comparison with each benchmark, by horizon.
 #   msfe_ratio / mafe_ratio: mean squared / absolute error of our model
 #     divided by that of the benchmark; < 1 means our model is more accurate.
-#   dm_*: Diebold-Mariano test of equal accuracy (slides 3.1.2 IV.2),
+#   dm_*: Diebold-Mariano test of equal accuracy,
 #     Newey-West long-run variance of the loss differential with h-1 lags,
 #     standard normal: statistic (negative = our model more accurate) and
 #     p-value (small = significant).

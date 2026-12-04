@@ -81,7 +81,7 @@ ecm_formula <- function(L) {
 
 # ARIMA(p,1,q) with drift, on the seasonally adjusted log level y.
 # The drift enters as a linear trend in levels (xreg = 1, 2, ..., n), which
-# after differencing is the constant mu of the doc: (diff(y) - mu) is ARMA.
+# after differencing is the constant mu: (diff(y) - mu) is ARMA.
 #
 # Dummies (optional): spec$dummies = list(name = c(from, to), ...).
 # Each dummy shifts mean growth by delta during its period. It enters in
@@ -213,7 +213,7 @@ arima_newxreg <- function(fit, n, h) {
   out
 }
 
-# Coefficients of a fitted ARIMA, in the notation of the doc:
+# Coefficients of a fitted ARIMA:
 #   x_t = a_1 x_{t-1} + ... + a_p x_{t-p} + eps_t + m_1 eps_{t-1} + ... + m_q eps_{t-q},
 #   with x_t = diff(y)_t - mu - delta' D_t - beta' (change in driver lags).
 arima_coefs <- function(fit) {

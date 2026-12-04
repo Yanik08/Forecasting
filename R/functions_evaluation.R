@@ -1,10 +1,10 @@
 # Evaluation functions -------------------------------------------------------
 # Tests written by hand: the tests of the out-of-sample forecast errors
-# (scripts/05_evaluation.qmd, course chapter 3), and the Ljung-Box test, also
+# (scripts/05_evaluation.qmd), and the Ljung-Box test, also
 # used on the model residuals in 03 and 04.
 
-# Newey-West (HAC) covariance matrix of the coefficients of a regression
-# (course, appendix A.1.6). Forecast errors at horizon h overlap, so they are
+# Newey-West (HAC) covariance matrix of the coefficients of a regression.
+# Forecast errors at horizon h overlap, so they are
 # autocorrelated up to lag h - 1; the usual OLS standard errors would be wrong.
 #   V = (X'X)^-1  S  (X'X)^-1  *  n / (n - k)
 #   S = sum_t u_t^2 x_t x_t'                                      (lag 0)
@@ -39,7 +39,7 @@ wald_hac <- function(fit, R, r, h) {
   c(stat = stat, p = pchisq(stat, df = nrow(R), lower.tail = FALSE))
 }
 
-# Ljung-Box test of white noise (course, section 2.2.1, equation 21):
+# Ljung-Box test of white noise:
 #   Q = T (T + 2) sum_{k=1..m} rho_k^2 / (T - k)  ~  chi2(m - fitdf)
 # rho_k = sample autocorrelation of x at lag k, m = number of lags. fitdf =
 # number of estimated ARMA coefficients when x are residuals of a model
@@ -53,7 +53,7 @@ ljung_box <- function(x, m, fitdf = 0) {
   c(stat = Q, p = pchisq(Q, df = m - fitdf, lower.tail = FALSE))
 }
 
-# Weak efficiency (course, section 3.1.1 II): h-step errors should be at most
+# Weak efficiency: h-step errors should be at most
 # MA(h-1). Fit an MA(h-1) to the errors and test that its residuals are white
 # noise with a Ljung-Box test on `lags` lags (degrees of freedom corrected
 # for the h-1 MA coefficients). For h = 1: Ljung-Box on the errors directly.
@@ -74,7 +74,7 @@ weak_efficiency <- function(e, h, lags = 4) {
   lb
 }
 
-# Diebold-Mariano test of equal accuracy (course, section 3.1.2 IV.2).
+# Diebold-Mariano test of equal accuracy.
 # e1 = model errors, e2 = benchmark errors. DM = mean(d) / sqrt(lrv / n) is
 # N(0,1) under H0: E(d) = 0. A negative statistic means the model is more
 # accurate. Two-sided p-value.

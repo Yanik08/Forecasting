@@ -59,8 +59,7 @@ fcst_horizon     <- 12                     # quarters: 2026Q4-2029Q3
 #   R/functions_models.R).
 #   - strong_franc: the strong-franc period 2009Q1-2016Q4 (imported goods);
 #   - outlier_...:  one quarter (from = to) where X-13 detects a level shift.
-#     Without these, normality of the residuals is rejected (lecture,
-#     section 2.2.4: outliers are handled with dummy variables).
+#     Without these, normality of the residuals is rejected.
 #
 # driver: an external variable (data/processed/drivers.csv, built in 02), lagged:
 #   driver_lags = L: its changes lagged 1 to L quarters, one coefficient each;

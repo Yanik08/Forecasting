@@ -359,8 +359,7 @@ arima_vars <- c(rent = "sa_rent", imp_xoil = "sa_imp_xoil", dom_xrent = "sa_dom_
 # Dummies of each block, with their dates from R/setup.R:
 #   - strong_franc: the strong-franc period 2009Q1-2016Q4 (imported goods);
 #   - outlier_...:  one quarter, where X-13 detects a level shift
-#     (section 3.2). Outliers are handled with dummy variables (lecture,
-#     section 2.2.4, irregular component).
+#     (section 3.2). Outliers are handled with dummy variables.
 # Each dummy enters in levels as the cumulated dummy (cumsum), so that after
 # differencing it is D_t = 1 in its period and 0 outside:
 #   diff(y)_t = mu + sum_k delta_k * D_kt + ARMA.
@@ -483,7 +482,7 @@ Their coefficients and residual checks are in `04_model_estimation.qmd`, section
 
 **External drivers.** Each block has one economic driver, entered with lagged values only, so that it is known at the forecast origin for the first quarters. Swiss rents are legally tied to the mortgage rate (Art. 13 VMWG), imported consumer goods come mostly from the euro area, and domestic prices follow euro-area inflation through imported inputs, wages and price-setting. For every block, BIC prefers the model with the driver to the best model without it (second table): −58.1 against −31.9 for rents, 170.2 against 170.4 for imported goods, −85.6 against −80.7 for domestic goods. The gain is small for imported goods, because the strong-franc dummies already capture the largest movements of the exchange rate. The ARMA orders are the same with and without the drivers.
 
-**Outlier dummies.** Without them, normality of the residuals is rejected for the three blocks (Jarque-Bera p ≤ 0.02, third table). In each block it comes from one extreme quarter, where X-13 detects a level shift independently of our models (section 3.2): 2000Q4 for rents, 2011Q4 for imported goods, 2023Q1 for domestic goods. Following the lecture (section 2.2.4, irregular component), each model includes an impulse dummy for that quarter: one quarter in growth, a permanent level shift in levels, and zero in the forecast. The drivers do not replace the dummies: with the drivers, the dummies still lower the BIC in every block. With the dummies, normality is no longer rejected for imported goods (Jarque-Bera p = 0.43) and is at the limit for rents and domestic goods (p = 0.049 and 0.037), against p ≤ 0.004 without them. The BIC gains of the dummies are partly mechanical, as a dummy on an extreme quarter always improves the in-sample fit; the reason for the dummies is the normality of the residuals.
+**Outlier dummies.** Without them, normality of the residuals is rejected for the three blocks (Jarque-Bera p ≤ 0.02, third table). In each block it comes from one extreme quarter, where X-13 detects a level shift independently of our models (section 3.2): 2000Q4 for rents, 2011Q4 for imported goods, 2023Q1 for domestic goods. Each model includes an impulse dummy for that quarter: one quarter in growth, a permanent level shift in levels, and zero in the forecast. The drivers do not replace the dummies: with the drivers, the dummies still lower the BIC in every block. With the dummies, normality is no longer rejected for imported goods (Jarque-Bera p = 0.43) and is at the limit for rents and domestic goods (p = 0.049 and 0.037), against p ≤ 0.004 without them. The BIC gains of the dummies are partly mechanical, as a dummy on an extreme quarter always improves the in-sample fit; the reason for the dummies is the normality of the residuals.
 
 # 6. Model selection: oil products
 

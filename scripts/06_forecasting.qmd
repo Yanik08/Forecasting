@@ -31,7 +31,7 @@ H <- fcst_horizon
 n <- nrow(q)
 
 # CPI weights of the last observed year (2026), in % of the basket. They are
-# held fixed over the horizon (random walk on the weights, doc eq. 25).
+# held fixed over the horizon (random walk on the weights).
 w <- latest_weights(q)
 max(q$date)
 round(w, 2)
@@ -82,7 +82,7 @@ With a weight of 59 %, domestic goods drive most of the long-run level of headli
 # 2. Density forecast
 
 ```{r}
-# Out-of-sample density forecast (course, section 2.5.2 II). Headline
+# Out-of-sample density forecast. Headline
 # inflation at horizon h is normal around our point forecast, with the
 # variance of our past out-of-sample forecast errors at that horizon:
 #   pi_{T+h} ~ N(point_h, sd_h^2),  sd_h^2 = 1/P * sum (e_{t+h|t} - mean(e_h))^2
