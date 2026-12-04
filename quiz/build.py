@@ -1,4 +1,7 @@
-"""Build quiz/code_quiz.html from template.html and the questions in questions.py.
+"""Build the two quiz pages:
+  quiz/code_quiz.html   from template.html and questions.py (one question per card)
+  quiz/mock_exams.html  from exam_template.html and exams.py (oral format: one
+                        function, questions a)-e), 15 minutes)
 
 Each question points to a code excerpt by text, not by line number: the
 excerpt starts at the first line of `file` that contains `start` and ends at
@@ -14,6 +17,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 from questions import QS  # noqa: E402
+from exams import EXAMS  # noqa: E402
 
 MAX_LINES = 75
 
@@ -51,3 +55,16 @@ html = template.replace("/*__DATA__*/[]", json.dumps(data, ensure_ascii=False).r
 for sec, k in counts.items():
     print(f"{k:3d}  {sec}")
 print(f"{len(data):3d}  questions -> quiz/code_quiz.html")
+
+
+# Mock exams --------------------------------------------------------------------
+data = []
+for n, x in enumerate(EXAMS, 1):
+    a, b, code = excerpt(x["file"], x["start"], x["end"], x["plus"])
+    data.append({"id": f"e{n:02d}-{x['title'][:30]}", "sec": x["sec"], "title": x["title"],
+                 "intro": x["intro"], "file": x["file"], "from": a, "to": b, "code": code,
+                 "parts": [{"q": q, "a": ans} for q, ans in x["parts"]]})
+template = (HERE / "exam_template.html").read_text(encoding="utf-8")
+html = template.replace("/*__DATA__*/[]", json.dumps(data, ensure_ascii=False).replace("</", "<\\/"))
+(HERE / "mock_exams.html").write_text(html, encoding="utf-8")
+print(f"{len(data):3d}  exams, {sum(len(d['parts']) for d in data)} parts -> quiz/mock_exams.html")
