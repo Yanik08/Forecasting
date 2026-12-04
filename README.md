@@ -1,10 +1,3 @@
----
-
-editor_options: 
-  markdown: 
-    wrap: 72
----
-
 # Swiss CPI inflation: bottom-up forecast
 
 ## 1 Introduction
