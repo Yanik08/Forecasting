@@ -1,173 +1,144 @@
-# Forecasting
+---
 
-Economic Forecasting for Decision Making (MSc, HEC Lausanne), Project 2: Swiss CPI inflation.
+editor_options: 
+  markdown: 
+    wrap: 72
+---
 
-We forecast Swiss year-on-year CPI inflation for 2026Q4–2029Q3 (12 quarters), with a point
-forecast, a density forecast, an oil-price scenario and a pseudo out-of-sample evaluation.
-Headline CPI is split into four blocks (oil products, rents, imported goods excl. oil,
-domestic goods excl. rents); each block is forecast with its own model and the blocks are
-aggregated back to headline CPI with the CPI weights.
+# Swiss CPI inflation: bottom-up forecast
 
-## How to run
+## 1 Introduction
 
-1. Open `Forecasting.Rproj` in RStudio (so that all paths start from the project folder).
-2. Install the packages, once (`R/setup.R` stops with a message if one is missing):
-   ```r
-   install.packages(c("here", "tidyverse", "readxl", "urca", "tseries", "lmtest",
-                      "seasonal", "curl", "jsonlite", "knitr"))
-   ```
-3. Run `source("main.R")`.
+The project forecasts Swiss year-on-year CPI inflation for 2026Q4–2029Q3. Headline CPI is split into four blocks (oil products, rents, imported goods excl. oil, domestic goods excl. rents), each block is forecast with its own model, and the blocks are aggregated back with the CPI weights. It uses the following files:
 
-`main.R` loads `R/setup.R` (packages, functions in `R/`, all settings) and runs the
-scripts in `scripts/` in order: 03 (descriptive analysis and model selection), 04
-(estimation), 05 (evaluation) and 06 (forecast). 05 runs before 06 because the density
-forecast uses the out-of-sample errors of 05. Tables are written to `output/` and figures
-to `figures/`. By default it uses the cleaned data already in `data/processed/`; 01 and 02
-are run only when `run_cleaning <- TRUE` in `main.R`.
+1)  `R/setup.R`: packages, functions and all the settings that the user can change.
+2)  `R/functions_*.R`: the functions (data, seasonality, models, forecasts, evaluation).
+3)  `scripts/01_load_data.R` to `scripts/06_forecasting.qmd`: the steps of the analysis.
+4)  `main.R`: runs the scripts in order.
 
-`01_load_data.R` is an R script; 02–06 are Quarto notebooks (`main.R` extracts their R
-code with `knitr::purl()` and runs it). Every script starts with
-`source(here::here("R", "setup.R"))`, so each one can also be run on its own, chunk by
-chunk, or rendered to HTML with the **Render** button. 02 starts by running 01, whose
-data it cleans; 06 reads the forecast errors written by 05 in `output/`.
+To run the project, open `Forecasting.Rproj` and run `source("main.R")`. Every script sources `R/setup.R` itself, so each one can also be run or rendered on its own. The recursive evaluation (05) takes a few minutes. Required packages:
 
-## How to update the data
-
-1. Set `refresh_raw <- TRUE` in `R/setup.R` and `run_cleaning <- TRUE` in `main.R`.
-2. Run `source("main.R")`. Script 01 downloads the latest release of every series into
-   `data/raw/` (each download is recorded with its source, link and date in
-   `data/raw/download_log.csv`), script 02 rebuilds `data/processed/`, then 03–06 re-run.
-3. Set both switches back to `FALSE`.
-
-One series needs a manual step: the **mortgage reference rate (BWO)**. The Federal Office
-for Housing publishes it only as a table on its web page
-(<https://www.bwo.admin.ch/de/entwicklung-referenzzinssatz-und-durchschnittszinssatz>),
-with no file to download and no API. We therefore copied the table by hand into
-`bwo_reference_rate.xlsx`, without changing any value. It is the only raw file that is not
-downloaded by `01_load_data.R`. When the table was pasted, Excel turned whole rates such as
-"2 %" into the number 0.02; `percent()` in `R/functions_data.R` converts both formats back to
-percent. To update it, add the new rows of the web table at the top of the file.
-
-To extend the forecast to a later quarter, check the settings in `R/setup.R` (horizon, start
-of the evaluation), and check in `scripts/03_descriptive_analysis.qmd` that the model choice
-is unchanged.
-
-## Project structure
-
-```
-Forecasting/
-|-- Forecasting.Rproj
-|-- main.R                           # main file: runs 01-06 in order
-|-- README.md
-|-- R/
-|   |-- setup.R                      # packages, functions, all settings (loaded by every script)
-|   |-- functions_data.R             # download helpers, cleaning helpers, load_quarterly()
-|   |-- functions_seasonal.R         # seasonality test, X-13 adjustment
-|   |-- functions_models.R           # model selection, ARIMA with dummies and driver, oil ECM
-|   |-- functions_forecast.R         # forecast loops, aggregation to headline CPI
-|   `-- functions_evaluation.R       # Ljung-Box, Newey-West, Wald, weak efficiency, Diebold-Mariano
-|-- scripts/
-|   |-- 01_load_data.R               # downloads the raw data and reads it into R
-|   |-- 02_dta_cleaning.qmd          # cleaning, CPI blocks, weights, drivers, quarterly data
-|   |-- 03_descriptive_analysis.qmd  # descriptive analysis and model selection
-|   |-- 04_model_estimation.qmd      # estimation, coefficients, residual checks
-|   |-- 05_evaluation.qmd            # recursive forecasts, spaghetti chart, evaluation tests
-|   `-- 06_forecasting.qmd           # point forecast, density forecast, oil scenario, fan chart
-|-- data/
-|   |-- raw/                         # raw files exactly as downloaded, never edited
-|   `-- processed/                   # cleaned quarterly data (written by 02)
-|-- output/                          # tables (csv, written by 04-06)
-|-- figures/                         # charts (png, written by 05-06)
-`-- report/                          # reports and meeting material (not run by main.R)
+``` r
+install.packages(c("here", "tidyverse", "readxl", "urca", "tseries", "lmtest",
+                   "seasonal", "curl", "jsonlite", "knitr"))
 ```
 
-### What each script does
+## 2 Settings: `R/setup.R`
 
-| Script | Purpose |
-|---|---|
-| `main.R` | Main file. Runs the scripts in order (01–02 only if `run_cleaning = TRUE`). |
-| `R/setup.R` | Loads the packages and the functions in `R/`, and sets every setting of the project (samples, horizon, model of each block, oil scenario). Change settings here only. Every script loads it. |
-| `R/functions_data.R` | Download a file and record it in the download log, read the raw formats (SNB, SECO, BFS weights), monthly to quarterly averages, and `load_quarterly()`, which loads the cleaned data used by the models. |
-| `R/functions_seasonal.R` | Seasonality F-test on quarter dummies, X-13 adjustment with the forecast of the seasonal component. |
-| `R/functions_models.R` | Model selection grid (03), ARIMA estimation with dummies and external driver (`fit_arima()`), Engle-Granger ECM for oil (`fit_ecm()`). |
-| `R/functions_forecast.R` | Our own forecast loops (`arima_paths()`, `ecm_paths()`), y-o-y inflation, aggregation to headline CPI with the chained weights, one full forecast from an origin (`forecast_point()`). |
-| `R/functions_evaluation.R` | Tests coded by hand: Ljung-Box (also used on the model residuals in 03 and 04), Newey-West covariance, Wald test, weak efficiency, Diebold-Mariano. |
-| `01_load_data.R` | Downloads every raw series from its official source (if missing or `refresh_raw = TRUE`) and reads it into R. |
-| `02_dta_cleaning.qmd` | Cleans every series, builds the four CPI blocks and their weights, builds the external drivers (`data/processed/drivers.csv`) and converts everything to quarterly data. |
-| `03_descriptive_analysis.qmd` | Plots and descriptive statistics, seasonality tests and X-13 adjustment, unit-root tests, selection of the ARIMA orders and drivers by BIC, Engle-Granger cointegration test, exogeneity of the oil drivers (Granger causality) and lag choice for the oil ECM. Writes no file: the chosen models are set in `main.R`. |
-| `04_model_estimation.qmd` | Estimates the chosen models on 2000Q1–2026Q3, reports coefficients and residual checks (Ljung-Box, Jarque-Bera, ARCH), checks our forecast loops against R's `predict()` and the re-aggregation of headline CPI. |
-| `05_evaluation.qmd` | Recursive out-of-sample forecasts from 2012Q4 to 2026Q2 (1–12 quarters ahead) for our model and four benchmarks; spaghetti chart; absolute standards (Mincer-Zarnowitz, unbiasedness, strong and weak efficiency) and relative standards (MSFE and MAFE ratios, Diebold-Mariano, cumulative loss against the AR(1)). |
-| `06_forecasting.qmd` | Point forecast for 2026Q4–2029Q3, out-of-sample density forecast, oil-price scenario and fan chart. |
-| `report/eval_table.R` | Formats the evaluation results of 05 into the evaluation table (`report/eval_table.pdf`). |
+All settings are entered here; no other script needs to be changed.
 
-## Models
+- `refresh_raw`: `TRUE` downloads the latest release of every series into `data/raw/` (`FALSE`, the default, uses the files already there).
+- `start_estimation`: first quarter used by the models (2000Q1).
+- `first_origin`: first origin of the out-of-sample evaluation (2012Q4).
+- `fcst_horizon`: forecast horizon in quarters (12).
+- `arima_specs`: the model of each ARIMA block, selected in 03:
+  - `order`: ARIMA(p,1,q), always with drift;
+  - `dummies`: list of `c(from, to)` periods (zero in the forecast);
+  - `driver`: external variable from `data/processed/drivers.csv`, entered either as `driver_lags = L` (changes lagged 1 to L quarters) or `driver_sum = K` (change over the previous K quarters);
+  - `driver_path`: path of the driver in the forecast, `"level"` (held at its last value, default) or `"mean"` (grows at its average change since 2000).
+  - `headline` and `headline_ar1` are the benchmarks of 05.
+- `oil_shock_date`, `oil_shock_size`: the oil scenario of 06 (Brent +50 % from 2027Q1).
 
-All blocks use y = 100 × log(index) on 2000Q1–2026Q3, so Δy is quarter-on-quarter inflation
-in % and y_t − y_{t−4} is y-o-y inflation. Each block is seasonally adjusted with
-X-13ARIMA-SEATS; the models are estimated on the adjusted series, and the seasonal component
-forecast by X-13 is added back. Rents show no seasonality and are not adjusted. The models
-were selected in `scripts/03_descriptive_analysis.qmd` and are set in `R/setup.R`.
+`main.R` has one more switch, `run_cleaning`: `TRUE` re-runs 01 and 02. The cleaned data in `data/processed/` are committed, so `FALSE` reproduces our results.
 
-| Block | Model (on the adjusted series) | External driver | Dummies |
-|---|---|---|---|
-| Oil products | Error-correction model (Engle-Granger), 1 lag | Brent (USD), CHF per USD, linear trend | – |
-| Rents | ARIMA(3,1,0) with drift | Mortgage rate, changes lagged 1 and 2 quarters | 2000Q4 |
-| Imported excl. oil | ARIMA(2,1,0) with drift | Euro-area goods prices in CHF, change lagged 1 quarter | strong franc 2009Q1–2016Q4, 2011Q4 |
-| Domestic excl. rents | ARIMA(1,1,0) with drift | Euro-area inflation over the previous four quarters | 2023Q1 |
-| CPI weights | Last observed weights held fixed | – | – |
+Models currently set:
 
-- **Dummies** shift quarterly growth during their period only and are zero in the forecast.
-  The one-quarter dummies correct the outliers detected by X-13 (normality of the residuals).
-- **Point forecast:** each model is iterated forward with our own loops (future shocks set
-  to zero). Brent, USD/CHF and the mortgage rate are held at their last value; the
-  euro-area price indices grow at their average quarterly change since 2000.
-- **Density forecast:** out-of-sample density (course, section 2.5.2): at each horizon,
-  a normal distribution around the point forecast whose variance is the variance of our
-  past out-of-sample forecast errors (05). Bands: point ± 1 s.d. (68 %) and
-  ± 1.645 s.d. (90 %).
-- **Scenario:** a permanent 50 % rise in Brent from 2027Q1.
-- **Evaluation:** recursive (expanding-window) forecasts; at each origin X-13 and all
-  models are re-run on the data available at that date. Benchmarks: AR(1) and ARIMA(0,1,1)
-  on adjusted headline CPI, random walk and historical mean of y-o-y inflation.
+| Block | Model | Driver | Dummies |
+|------------------|------------------|------------------|------------------|
+| oil products | Engle-Granger ECM | Brent (USD), CHF/USD, trend | none |
+| rents | ARIMA(3,1,0) | mortgage rate, lags 1–2 | 2000Q4 |
+| imported excl. oil | ARIMA(2,1,0) | euro-area goods prices in CHF, lag 1 | strong franc 2009Q1–2016Q4, 2011Q4 |
+| domestic excl. rents | ARIMA(1,1,0) | euro-area HICP, change over 4 quarters | 2023Q1 |
 
-## Outputs
+The oil ECM is set in `fit_ecm()`, not in `arima_specs`.
 
-| File | Content |
-|---|---|
-| `output/estimates_arima.csv`, `output/estimates_ecm.csv` | Estimated coefficients and residual checks |
-| `output/reaggregation_check.csv` | Published vs rebuilt headline y-o-y inflation |
-| `output/forecast_headline.csv` | Point forecast, 5/16/50/84/95 % quantiles, oil scenario |
-| `output/forecast_blocks.csv` | Point forecast of each block (y-o-y, %) |
-| `output/eval_forecasts.csv` | All recursive forecasts and outcomes |
-| `output/eval_absolute.csv` | Absolute standards by horizon (statistics and p-values) |
-| `output/eval_relative.csv` | MSFE and MAFE ratios and Diebold-Mariano tests by horizon and benchmark |
-| `figures/fan_chart_headline.png` | Fan chart with the oil scenario |
-| `figures/spaghetti_headline.png` | Recursive forecasts against the outcome, AR(1) benchmark and our model side by side |
-| `figures/error_variance_by_h.png` | Variance of the forecast errors by horizon |
-| `figures/cumulative_loss_ar1.png` | Cumulative squared-error difference, our model minus the AR(1), at h = 1, 4 and 8 |
+## 3 Functions
 
-## Data
+No changes by the user are needed in these files.
 
-All raw files are in `data/raw/`, exactly as downloaded. Loading and cleaning are done
-entirely in R (01 and 02).
+### 3.1 `R/functions_data.R`
 
-| File | Source | Series | Used by the models |
-|---|---|---|---|
-| `bfs_cpi_LIK25B25.xlsx` | BFS (FSO), DAM API | CPI detailed indices since 1982, BFS no. su-d-05.02.66 | Yes: the four blocks |
-| `bfs_cpi_weights.xlsx` | BFS (FSO), DAM API | CPI weights of all baskets since 1914, BFS no. su-d-05.02.90 | Yes: aggregation |
-| `eia_brent_RBRTEm.xls` | U.S. EIA, direct download | Brent spot price, USD per barrel, monthly (`RBRTE`, the source of FRED's `MCOILBRENTEU`) | Yes: oil |
-| `snb_fx_devkum.csv` | SNB data portal | Exchange rates CHF per USD and per EUR (cube `devkum`) | Yes: oil (USD), imported (EUR) |
-| `eurostat_hicp_ea.csv` | Eurostat API, CSV (`prc_hicp_minr`) | Euro-area HICP, all items | Yes: domestic |
-| `eurostat_hicp_ea_goods.csv` | Eurostat API, CSV (`prc_hicp_minr`) | Euro-area HICP, goods | Yes: imported |
-| `snb_variable_mortgage_zikrepro.csv` | SNB data portal | Variable mortgage rate (cube `zikrepro`), used until 2008Q3 | Yes: rents |
-| `bwo_reference_rate.xlsx` | Federal Office for Housing (BWO), web table copied by hand (see above) | Mortgage reference rate, used from 2008Q4 | Yes: rents |
-| `seco_qna_p_cssa.xlsx` | SECO | Quarterly GDP | No (context) |
-| `snb_policy_rates_snboffzisa.csv` | SNB data portal | SNB policy rate (cube `snboffzisa`) | No (context) |
-| `bfs_unemployed_by_canton.csv` | BFS (source SECO), DAM API | Registered unemployed by canton | No (context) |
+- `raw(file)`, `needs_download(file)`: path of a raw file; whether it must be downloaded (missing or `refresh_raw = TRUE`).
+- `download_raw(url, dest, source)`: downloads a file unchanged and records it with `log_download()` in `data/raw/download_log.csv`.
+- `bfs_latest(bfs_number)`, `snb_url(cube, from, dim_sel)`, `eurostat_url(dataset, key)`: download links for the BFS, the SNB data portal and Eurostat.
+- `read_snb(path)`, `read_seco_q(path, sheet)`, `read_cpi_weights(path, sheet)`: read the SNB CSV files, the SECO GDP workbook and the BFS weight workbook (one sheet per basket).
+- `excel_date(x)`, `percent(x)`: convert Excel date numbers and rates written as text ("1,25 %").
+- `to_quarterly(data, col)`: quarterly averages of a monthly series (complete quarters only).
+- `load_quarterly(start)`: the quarterly data used by 03–06 (100 × log of each index, block weights, drivers).
+- `latest_weights(hist)`: block weights of the last observed year.
 
-## R packages
+### 3.2 `R/functions_seasonal.R`
 
-`here`, `tidyverse`, `knitr` (runs the notebooks from `main.R`); `readxl`, `jsonlite`,
-`curl` (data download and reading); `seasonal` (X-13ARIMA-SEATS; installs
-`x13binary`); `urca` (unit-root tests, Engle-Granger cointegration test); `tseries` (Jarque-Bera);
-`lmtest` (Granger causality in 03).
+- `seasonal_test(data)`: regresses quarterly inflation on quarter dummies; F-test of equal means.
+- `x13_adjust(index, start_date, h)`: X-13ARIMA-SEATS (log transformation, other defaults). Returns the adjusted series `sa` and the seasonal component for the next h quarters `sf_fc`.
+
+### 3.3 `R/functions_models.R`
+
+- `to_ts(x)`: quarterly `ts` starting in 2000Q1.
+- `make_xreg(data, dummies, driver, form)`: regressor matrix (dummies and driver).
+- `arima_drift(y, p, q, X)`: ARIMA(p,1,q) with drift.
+- `select_models(data, vars, dummies_list, drivers, forms, labels)`: estimates p = 0..3, q = 0..2 for every form of the driver and returns BIC and the Ljung-Box p-value of each model.
+- `ecm_formula(L)`: short-run equation of the ECM with L lags.
+- `fit_arima(y, spec, dates, data)`: estimates one block with its `arima_specs` entry (drift, cumulated dummies, lagged driver levels as `xreg`).
+- `driver_future(fit, h)`, `arima_newxreg(fit, n, h)`: regressors over the forecast horizon.
+- `arima_coefs(fit)`: AR and MA coefficients in the notation of the documentation.
+- `fit_ecm(oil, brent, usd)`: Engle-Granger two-step estimation (long-run relation with a trend, then the ECM with one lag).
+
+### 3.4 `R/functions_forecast.R`
+
+All forecast functions return a matrix with one row per horizon and one column per path; with zero shocks and one column this is the point forecast.
+
+- `arima_paths(fit, y, h, shocks)`: forecast log levels of an ARIMA block, written as a loop.
+- `ecm_paths(fit, h, brent_fc, usd_fc, shocks)`: forecast log levels of oil products.
+- `random_walk(x, h, N)`: driver held at its last value.
+- `yoy_forecast(y_hist, y_fc)`: year-on-year inflation over the horizon.
+- `aggregate_headline(hist, fc_dates, fc_y, w)`: aggregates the blocks to headline inflation, chain-linked at Q4 as the BFS does.
+- `fit_blocks(hist, H, specs)`: X-13 on each block, then estimation of the four models.
+- `forecast_point(hist, H, specs, fits)`: forecast of the four blocks, seasonal component added back, aggregation to headline year-on-year inflation. Used by 05 and 06.
+
+### 3.5 `R/functions_evaluation.R`
+
+The tests are written by hand.
+
+- `newey_west(fit, lag)`: Newey-West covariance matrix (Bartlett weights).
+- `wald_hac(fit, R, r, h)`: Wald test of R b = r with Newey-West errors, h − 1 lags.
+- `ljung_box(x, m, fitdf)`: Ljung-Box test of white noise.
+- `weak_efficiency(e, h, lags)`: fits an MA(h−1) to the errors and tests its residuals with Ljung-Box.
+- `dm_test(e1, e2, h, loss)`: Diebold-Mariano test of equal accuracy.
+
+## 4 Scripts
+
+### 4.1 `01_load_data.R`
+
+Downloads every raw file into `data/raw/` (only if missing, unless `refresh_raw = TRUE`) and reads it: CPI indices and weights (BFS), GDP (SECO), exchange rates, policy rates and variable mortgage rate (SNB), Brent (EIA), euro-area HICP and goods prices (Eurostat), unemployment (BFS). The mortgage reference rate (BWO) is published only as a web table, so `bwo_reference_rate.xlsx` was copied from <https://www.bwo.admin.ch/de/entwicklung-referenzzinssatz-und-durchschnittszinssatz>; it is the only raw file not downloaded by 01.
+
+### 4.2 `02_dta_cleaning.qmd`
+
+Cleans each series, builds the two blocks the BFS does not publish (imported excl. oil, domestic excl. rents) from the published aggregates and weights, recovers the domestic and imported weights before 2016, builds the drivers (mortgage rate, euro-area prices) and converts everything to quarterly averages in `data/processed/`.
+
+### 4.3 `03_descriptive_analysis.qmd`
+
+1.  Overview of the series. 2. Descriptive statistics. 3. Seasonality test and X-13 adjustment. 4. Stationarity (ADF, KPSS). 5. Model selection for the ARIMA blocks (BIC among models with white-noise residuals). 6. Model selection for oil products (long-run relation, Engle-Granger cointegration test, exogeneity of Brent and CHF/USD, ECM lags).
+
+### 4.4 `04_model_estimation.qmd`
+
+1.  Estimation of the four blocks. 2. ARIMA coefficients and residual checks (Ljung-Box, Jarque-Bera, ARCH). 3. Oil ECM and its residual checks. 4. Check that `arima_paths()` gives the same forecast as `predict()`. 5. Check that the aggregation reproduces published headline inflation.
+
+### 4.5 `05_evaluation.qmd`
+
+1.  Recursive forecasts: at every origin from 2012Q4 to 2026Q2, X-13 and all models are re-run on the data up to that origin (expanding window, revised data) and forecast 1–12 quarters ahead; benchmarks are ARIMA(0,1,1) and AR(1) on headline CPI, random walk and the historical mean. 2. Spaghetti chart. 3. Absolute standards: Mincer-Zarnowitz, unbiasedness, strong and weak efficiency. 4. Relative standards: MSFE and MAFE ratios, Diebold-Mariano.
+
+### 4.6 `06_forecasting.qmd`
+
+1.  Point forecast of each block and of headline inflation. 2. Density forecast: normal around the point forecast with the variance of the out-of-sample errors of 05 at each horizon (68 % and 90 % bands). 3. Oil price scenario. 4. Fan chart.
+
+05 runs before 06 because the density forecast uses the errors of 05.
+
+## 5 Outputs
+
+- `output/`: estimates (`estimates_arima.csv`, `estimates_ecm.csv`), the aggregation check, evaluation results (`eval_*.csv`) and forecasts (`forecast_blocks.csv`, `forecast_headline.csv`).
+- `figures/`: spaghetti chart, error variance by horizon, cumulative loss against the AR(1), fan chart.
+
+## 6 Annex: code quiz
+
+`quiz/code_quiz.html` and `quiz/mock_exams.html` are study material for the oral and not part of the analysis. `python3 quiz/build.py` rebuilds them after the code changes.
