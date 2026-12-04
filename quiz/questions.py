@@ -772,3 +772,199 @@ Q(S, None, "", "", 0,
 <li>Rents and oil are hardly seasonal, so one approach for all four blocks is convenient: X-13 simply returns no seasonal component for rents.</li>
 <li>Cost: two steps, so the uncertainty of the adjustment is not in the ARIMA standard errors. That is why X-13 is re-run at every origin in 05: the out-of-sample errors include it. A SARIMA with seasonal differencing would also allow a changing pattern; it is a valid alternative we did not test.</li>
 </ul>""")
+
+
+# ---------------------------------------------------------------------------
+S = "17. Changing the code"
+
+Q(S, "scripts/06_forecasting.qmd", "evaluation <- read_csv(", "sd_h <-", 0,
+  "Forecast 8 quarters instead of 12",
+  r"""<p>The Board asks for a two-year forecast (8 quarters). What do you change, what runs differently, and what must be re-run in which order?</p>""",
+  r"""<p>One line in <code>R/setup.R</code>: <code>fcst_horizon &lt;- 8</code>. Every script reads it (<code>H &lt;- fcst_horizon</code> in 05 and 06, <code>fit_blocks(q, fcst_horizon, ...)</code> in 04), so nothing else changes by hand:</p>
+<ul>
+<li><code>forecast_point()</code> builds 8 dates after the last observation (<code>seq(max(hist$date), by = "quarter", length.out = H + 1)[-1]</code>) and X-13 forecasts 8 seasonal factors.</li>
+<li>05 evaluates h = 1..8 only: the error tables have 8 rows per test.</li>
+<li>06 reads <code>var_error</code> from <code>output/eval_absolute.csv</code>, one row per horizon. So <b>05 must be re-run before 06</b>, otherwise <code>sd_h</code> has 12 values and 8 point forecasts. <code>main.R</code> already runs 05 before 06.</li>
+</ul>
+<p>The point forecasts for h = 1..8 are identical to before: the horizon does not change the estimation, only how far the loops iterate.</p>""")
+
+Q(S, "scripts/03_descriptive_analysis.qmd", "for (b in names(arima_vars)) {", "block_dummies[[b]] <- c(", 4,
+  "Add an outlier dummy",
+  r"""<p>You want to test an impulse dummy for rents in 2008Q4. Where do you add it, what happens automatically in 03, 04, 05 and 06, and how do you decide whether to keep it?</p>""",
+  r"""<p>In <code>R/setup.R</code>, inside <code>arima_specs$rent$dummies</code>:</p>
+<pre>outlier_2008q4 = c(from = "2008-10-01", to = "2008-10-01")</pre>
+<p>(unique name, from = to for one quarter; a period dummy has from &lt; to).</p>
+<ul>
+<li>03: this loop reads <code>arima_specs</code>, builds the cumulated dummy and adds it to every candidate model, so the BIC grid is re-run with it. Being a one-quarter dummy, it is left out of the "no outlier" version.</li>
+<li>04, 05, 06: <code>fit_arima()</code> builds it from the dates; it is zero in the forecast (<code>arima_newxreg()</code> holds its cumsum constant), and left out at early origins where 2008Q4 is not yet in the sample.</li>
+</ul>
+<p>Keep it if X-13 detects an outlier there, the coefficient is significant, BIC falls and the residual checks in 04 (Jarque-Bera, Ljung-Box) improve. A dummy only removes the quarter's influence on the estimates; it does not change the forecast directly.</p>""")
+
+Q(S, "R/functions_data.R", "drivers <- arrange(drivers, date)", "data <- read_csv(", 0,
+  "Change the form of a driver",
+  r"""<p>How would you enter the mortgage rate with 4 lags instead of 2? With its change over 4 quarters? Could you use 6 lags? And how would you remove the driver entirely?</p>""",
+  r"""<ul>
+<li>4 lags: <code>driver_lags = 4</code> in <code>arima_specs$rent</code> (4 coefficients).</li>
+<li>Change over 4 quarters: replace <code>driver_lags = 2</code> by <code>driver_sum = 4</code> (one coefficient on \(m_{t-1} - m_{t-5}\)); <code>fit_arima()</code> sums the lagged levels when <code>driver_sum</code> is set.</li>
+<li>6 lags: not without changing this loop. <code>load_quarterly()</code> builds the lagged levels <code>_l1</code> to <code>_l4</code> only, so <code>k in 1:6</code> would be needed (and for euro-area goods prices, which start in 1999Q4, longer lags lose observations at the start of the sample).</li>
+<li>No driver: delete <code>driver</code>, <code>driver_lags</code> (and <code>driver_path</code>). <code>fit_arima()</code>, <code>arima_newxreg()</code> and <code>arima_paths()</code> all check <code>is.null(spec$driver)</code>, so the block becomes a univariate ARIMA with drift and dummies.</li>
+</ul>
+<p>Any change should first go through the selection in 03: add the form to <code>driver_forms</code> and compare BIC.</p>""")
+
+Q(S, "scripts/03_descriptive_analysis.qmd", 'block_driver <- c(rent = "mortgage_rate"', "dom_xrent = c(", 0,
+  "Use a new driver",
+  r"""<p>You want to try the SNB policy rate as driver of rents instead of the mortgage rate. List every step, file by file.</p>""",
+  r"""<ol>
+<li>02: add the quarterly policy rate (already cleaned in <code>policy_rate_clean.csv</code>, converted with <code>to_quarterly()</code>) as a column of <code>drivers.csv</code>, e.g. <code>policy_rate</code>.</li>
+<li><code>R/functions_data.R</code>, <code>load_quarterly()</code>: add <code>"policy_rate"</code> to the loop that builds the lagged levels <code>_l1</code>..<code>_l4</code>.</li>
+<li>03: set <code>block_driver["rent"] = "policy_rate"</code> (this line) and choose the candidate forms in <code>driver_forms$rent</code>; re-run the BIC grid and compare with the mortgage-rate grid.</li>
+<li>If it wins: <code>driver = "policy_rate"</code> and the selected form in <code>arima_specs$rent</code> (<code>R/setup.R</code>). <code>driver_path</code> stays "level" (a rate, no trend).</li>
+<li>Re-run 04 (coefficients, residuals), 05 (out-of-sample) and 06.</li>
+</ol>
+<p>Economically the mortgage reference rate is the better candidate: rents are legally indexed to it (VMWG Art. 13), and the policy rate passes to rents only through mortgage rates.</p>""")
+
+Q(S, "R/setup.R", "dom_xrent = list(order   = c(1, 1, 0)", 'driver  = "hicp_ea"', 0,
+  "Change an ARIMA order",
+  r"""<p>A team member wants ARIMA(2,1,1) for domestic goods excl. rents. What do you change, does the forecast code still work with an MA term, and what do you check afterwards?</p>""",
+  r"""<p>Change <code>order = c(2, 1, 1)</code>. Nothing else: <code>fit_arima()</code> passes the order to <code>arima()</code>, and <code>arima_paths()</code> handles any p and q (the MA part uses the observed residuals \(\varepsilon_T, \varepsilon_{T-1}, \ldots\) for the first q steps, then zero future shocks).</p>
+<p>Checks:</p>
+<ul>
+<li>03: is it among the best by BIC, and do its residuals pass Ljung-Box (8 lags)? The selected (1,1,0) had the lowest BIC, so (2,1,1) adds two parameters for little gain in fit.</li>
+<li>04: AR and MA roots (no near-cancellation, which makes the MA coefficient unstable), residual checks with <code>fitdf = 3</code>, and that <code>arima_paths()</code> still equals <code>predict()</code>.</li>
+<li>05: does it improve the out-of-sample MSFE? That is the real test.</li>
+</ul>""")
+
+Q(S, "R/functions_models.R", "to_ts <- function(x)", "to_ts <- function(x)", 0,
+  "Start the estimation in 2005",
+  r"""<p>What happens if you set <code>start_estimation &lt;- as.Date("2005-01-01")</code>? Which parts adapt, and which two things would break or be wrong?</p>""",
+  r"""<p>Adapts: <code>load_quarterly(start_estimation)</code> cuts the sample in 04–06; <code>fit_arima()</code> drops a dummy whose period is not in the sample (<code>if (sum(D) &gt; 0)</code>), so the 2000Q4 rent dummy disappears without error.</p>
+<p>Breaks or wrong:</p>
+<ul>
+<li>03: the dummy loop builds the cumulated dummies itself, without that check. The 2000Q4 dummy becomes a column of zeros and <code>arima()</code> fails (non-finite value in <code>optim</code>; we tested it). Remove the dummy from <code>arima_specs</code> first.</li>
+<li><code>to_ts()</code> (this line) labels every series as starting in 2000Q1. The estimates are unaffected (<code>arima()</code> does not use the dates), but plots and time labels of these <code>ts</code> objects in 03 would be shifted. Use <code>start = c(year(start_estimation), quarter(start_estimation))</code>.</li>
+</ul>
+<p>Also: 2005–2012Q3 leaves only 31 quarters for the first origin of 05.</p>""")
+
+Q(S, "scripts/05_evaluation.qmd", "origins <- which(", "origins <- which(", 0,
+  "Change the evaluation sample",
+  r"""<p>What changes if <code>first_origin</code> is 2016Q4 instead of 2012Q4? And how would you evaluate excluding the 2021–2023 inflation surge?</p>""",
+  r"""<ul>
+<li>Origins 2016Q4..2026Q2: 39 instead of 55. Each first estimation uses 68 quarters; 05 runs faster.</li>
+<li>Fewer errors per horizon (at h = 12 only 28 instead of 44), so less power in all tests and a noisier variance for the density in 06, which reads it from <code>eval_absolute.csv</code>.</li>
+<li>The share of the 2021–2023 surge in the sample rises, so MSFE and error variances would rise too.</li>
+</ul>
+<p>Excluding the surge: keep the origins but filter the <b>targets</b> in <code>evaluated</code>, e.g. <code>filter(!(target &gt;= "2021-07-01" &amp; target &lt;= "2023-12-01"))</code>, before the tests. The models are still estimated with those data at later origins; only the scored errors change. Report it as a robustness check, not the main result.</p>""")
+
+Q(S, "scripts/06_forecasting.qmd", "brent_shock <- random_walk(", "shock_pi    <-", 0,
+  "A different oil scenario",
+  r"""<p>(a) Brent falls 30 % from 2027Q3. (b) Brent rises 50 % in 2027 only, then returns to its baseline. What do you change?</p>""",
+  r"""<p>(a) Settings only, in <code>R/setup.R</code>: <code>oil_shock_size &lt;- -30</code>, <code>oil_shock_date &lt;- as.Date("2027-07-01")</code>. The shift in log points is <code>log100(1 - 0.30)</code> = −35.7, added from 2027Q3 to the random-walk path of Brent.</p>
+<p>(b) Needs a code change here: the shock must also end, e.g.</p>
+<pre>ifelse(fc_dates &gt;= oil_shock_date &amp; fc_dates &lt; as.Date("2028-01-01"),
+       log100(1 + oil_shock_size / 100), 0)</pre>
+<p>Then the ECM is fed a Brent path that goes up and back down. Y-y headline inflation rises during 2027 and falls below the baseline in 2028 (base effect: oil prices fall back relative to a year earlier).</p>
+<p>Only the oil block changes; USD/CHF and the other blocks stay at the baseline. Second-round effects on domestic prices are not modelled.</p>""")
+
+Q(S, "scripts/06_forecasting.qmd", "density <- tibble(date  = fc_dates,", "q95   = point + 1.645 * sd)", 2,
+  "Other bands and probabilities",
+  r"""<p>How do you show 50 % and 95 % bands instead of 68 % and 90 %? How do you compute the probability that inflation is above 2 %?</p>""",
+  r"""<p>A central band with coverage \(c\) is \(\text{point} \pm z\,\text{sd}\) with \(z = \Phi^{-1}\big((1+c)/2\big)\):</p>
+<ul>
+<li>50 %: <code>qnorm(0.75)</code> = 0.674; 95 %: <code>qnorm(0.975)</code> = 1.96 (90 %: <code>qnorm(0.95)</code> = 1.645).</li>
+<li>Replace <code>1</code> and <code>1.645</code> in these columns by <code>qnorm(0.75)</code> and <code>qnorm(0.975)</code> (writing <code>qnorm()</code> is clearer than the number), and rename the columns and fan-chart labels.</li>
+</ul>
+<p>Probability above 2 %: <code>1 - pnorm(2, density$point, density$sd)</code>. Probability within 0–2 % is already there (<code>pnorm(2, ...) - pnorm(0, ...)</code>); the three probabilities below 0, within 0–2 and above 2 sum to one.</p>""")
+
+Q(S, "R/functions_forecast.R", "ecm_paths <- function", "doil <- b[[", 3,
+  "ECM with two lags",
+  r"""<p>03 tests ECMs with 0–4 lags and we keep one. If you wanted two lags of the differences, which functions must change?</p>""",
+  r"""<p>Two functions, because the lag structure is written out explicitly:</p>
+<ul>
+<li><code>fit_ecm()</code> (<code>R/functions_models.R</code>): add <code>d_oil_l2 = lag(d_oil, 2)</code>, <code>d_brent_l2</code>, <code>d_usd_l2</code> to <code>sr_data</code>; the <code>lm(d_oil ~ .)</code> picks them up.</li>
+<li><code>ecm_paths()</code> (here): add the three coefficients to the <code>doil</code> equation and keep the values two quarters back: initialise <code>doil_prev2</code> etc. with the observed changes at \(T-1\), and in the "move one quarter forward" step set <code>doil_prev2 &lt;- doil_prev</code> before updating <code>doil_prev</code>.</li>
+</ul>
+<p>Then 04 should confirm the residual checks, and 05 re-runs the evaluation. 03 uses <code>ecm_formula(L)</code> only for the comparison of lags; it is not used by the forecast.</p>""")
+
+Q(S, "scripts/05_evaluation.qmd", "arima_fc <- arima_paths(fit_arima(adj$sa, arima_specs$headline)", "ar1   = yoy_forecast(", 0,
+  "Add a benchmark",
+  r"""<p>How would you add an ARIMA(2,1,0) on headline CPI as a fifth benchmark in the evaluation?</p>""",
+  r"""<ol>
+<li><code>R/setup.R</code>: <code>headline_ar2 = list(order = c(2, 1, 0))</code> in <code>arima_specs</code>.</li>
+<li>05, recursive loop: one more line like these two, <code>ar2_fc &lt;- arima_paths(fit_arima(adj$sa, arima_specs$headline_ar2), adj$sa, H) + adj$sf_fc</code>, and a column <code>ar2 = yoy_forecast(hist$y_cpi, ar2_fc)</code> in <code>rows</code>.</li>
+<li>05, relative standards: add <code>"ar2"</code> to <code>for (b in c("ar1", "arima", "rw", "mean"))</code>. MSFE/MAFE ratios and DM tests follow.</li>
+</ol>
+<p>It uses the same X-13 adjustment of headline CPI as the other two benchmarks, re-run at each origin. The recursive loop gets slightly slower (one more ARIMA per origin).</p>""")
+
+Q(S, "R/setup.R", "refresh_raw <- FALSE", "refresh_raw <- FALSE", 0,
+  "Update with new data",
+  r"""<p>The BFS publishes the CPI for 2026Q4. How do you update the whole forecast, and what changes automatically?</p>""",
+  r"""<ol>
+<li><code>refresh_raw &lt;- TRUE</code> here and <code>run_cleaning &lt;- TRUE</code> in <code>main.R</code>; 01 downloads every series again and records it in <code>download_log.csv</code>.</li>
+<li>The BWO reference rate is not downloaded: if it changed, add the new row at the top of <code>bwo_reference_rate.xlsx</code> by hand.</li>
+<li><code>source("main.R")</code>: 02 rebuilds <code>data/processed/</code>, 03–06 run again.</li>
+</ol>
+<p>Automatic: the last observation becomes 2026Q4, so <code>forecast_point()</code> forecasts 2027Q1–2029Q4; 05 gets one more origin; <code>latest_weights()</code> takes the weights of the last year in the data (new weights in 2027).</p>
+<p>Not automatic: the model choices in <code>arima_specs</code> stay fixed. Check that 03 still selects the same models and that the dummies still make sense; and the texts and numbers in the notebooks and reports must be updated.</p>""")
+
+Q(S, "scripts/04_model_estimation.qmd", "ljung_box_p   = ljung_box(e, 8, fitdf = k)", "arch_p        = ljung_box(e^2, 4)", 0,
+  "Change a test setting",
+  r"""<p>A reviewer asks for Ljung-Box with 12 lags in the residual checks. What do you change, and why does <code>fitdf</code> stay <code>k</code>?</p>""",
+  r"""<p>Replace <code>8</code> by <code>12</code> in this line (and in the oil block, section 3 of 04; and in <code>select_models()</code> if the selection should use the same test). The statistic then sums 12 squared autocorrelations and is compared with \(\chi^2(12 - k)\).</p>
+<p><code>fitdf = k</code> is the number of ARMA coefficients (p + q) estimated on these residuals: each one uses up a degree of freedom, independent of the number of lags. The drift, dummies and driver coefficients are not counted, because they are regression terms, not ARMA dynamics. For the ARCH test on squared residuals no correction is made.</p>
+<p>More lags give more power against seasonal or long autocorrelation but less against short-lag correlation; 8 lags = two years was chosen as a compromise for quarterly data.</p>""")
+
+
+# ---------------------------------------------------------------------------
+S = "18. Charts (ggplot)"
+
+Q(S, "scripts/05_evaluation.qmd", "spaghetti <- ggplot() +", "theme_minimal(base_size = 11)", 0,
+  "How a ggplot is built",
+  r"""<p>Explain the logic of <code>ggplot()</code> with this chart: what are the layers, what does <code>aes()</code> do, and why is <code>ggplot()</code> called with no data here?</p>""",
+  r"""<p>A ggplot is built in layers joined with <code>+</code>; each layer is drawn on top of the previous one:</p>
+<ol>
+<li><code>geom_hline()</code>: dotted horizontal lines at 0 and 2 % (SNB range), drawn first so they are behind the data.</li>
+<li><code>geom_line(data = paths, ...)</code>: the forecast paths, thin and transparent (<code>alpha = 0.35</code>) because there are 55 of them.</li>
+<li><code>geom_line(data = filter(q, ...))</code>: the outcome, thick black line on top.</li>
+<li><code>facet_wrap(~ panel)</code>: one panel per value of <code>panel</code> (AR(1), bottom-up), same axes.</li>
+<li><code>labs()</code>: title, subtitle, axis labels, caption; <code>theme_minimal()</code>: the look.</li>
+</ol>
+<p><code>aes()</code> maps columns of the data to visual properties (x, y, colour, group). Fixed values like <code>colour = "#2b6cb0"</code> are set outside <code>aes()</code>.</p>
+<p><code>ggplot()</code> has no data because the two lines come from different data frames (<code>paths</code> and <code>q</code>); each <code>geom_line()</code> gets its own <code>data</code> argument.</p>""")
+
+Q(S, "scripts/05_evaluation.qmd", "start <- recursive %>% distinct(origin", "start %>% mutate(panel = \"Bottom-up model\"))", 0,
+  "Preparing the spaghetti data",
+  r"""<p>What are <code>start</code> and <code>paths</code>? Why is <code>group = origin</code> needed in the chart, and what would the chart look like without <code>start</code>?</p>""",
+  r"""<p><code>paths</code> stacks the forecasts in long format: one row per origin, target date and panel, with the forecast in <code>value</code> (AR(1) forecasts for one panel, our model for the other). ggplot needs long format: one column for x, one for y, one for the grouping.</p>
+<p><code>start</code> adds, for each origin, one point at the origin itself with the inflation observed there (<code>pi_origin</code>, <code>target = origin</code>). Each line then starts on the black outcome line and the reader sees where the forecast departs from. Without it, each line would start at h = 1, detached from the outcome.</p>
+<p><code>group = origin</code>: one line per forecast origin. Without it, ggplot would join all points of a panel into a single zig-zag line, in order of the target date.</p>""")
+
+Q(S, "scripts/05_evaluation.qmd", "variance_chart <- ggplot(absolute, aes(h, var_error))", "bg = \"white\")", 0,
+  "Error variance chart and ggsave()",
+  r"""<p>What does this chart show and why is it in the evaluation? What do <code>scale_x_continuous(breaks = 1:H)</code> and the <code>ggsave()</code> arguments do?</p>""",
+  r"""<p>One point per horizon: the variance of our out-of-sample errors (<code>var_error</code> in <code>absolute</code>). An optimal forecast has an error variance that does not decrease with h (each extra quarter adds one unknown shock); the chart checks this property. The same variances are the density variances in 06.</p>
+<p><code>breaks = 1:H</code>: one tick per horizon (1 to 12) instead of ggplot's default ticks (2.5, 5, ...).</p>
+<p><code>ggsave()</code> writes the chart to <code>figures/</code>: <code>width</code> and <code>height</code> in inches, <code>dpi = 300</code> (print quality for the report), <code>bg = "white"</code> (otherwise <code>theme_minimal()</code> gives a transparent background in the PNG). Writing the object name alone (<code>variance_chart</code>) displays it in the notebook.</p>""")
+
+Q(S, "scripts/05_evaluation.qmd", "cumulative_loss <- evaluated %>%", "theme_minimal(base_size = 11)", 0,
+  "Cumulative loss chart",
+  r"""<p>Explain the data step and the chart. Why <code>arrange(h, target)</code> before <code>cumsum()</code>, and why <code>colour = factor(h)</code> rather than <code>colour = h</code>? How do you read the lines?</p>""",
+  r"""<p>For h = 1, 4, 8: the loss differential of the DM test, \(d_t = e_{model}^2 - e_{AR1}^2\), cumulated over target dates within each horizon (<code>group_by(h)</code>). <code>cumsum()</code> adds rows in their current order, so rows must be sorted by date first.</p>
+<p><code>factor(h)</code>: h is a number, so <code>colour = h</code> would give a continuous colour gradient and one line for all horizons. As a factor it is a category: one line and one distinct colour per horizon, with a discrete legend titled "h".</p>
+<p>Reading: a rising line means our model makes larger squared errors than the AR(1) in that period, falling means it wins. The last value equals \(n \times (MSFE_{model} - MSFE_{AR1})\). It shows <i>when</i> the DM result is earned: at h = 4 and 8 mainly during the 2022–2024 surge.</p>""")
+
+Q(S, "scripts/06_forecasting.qmd", "history <- q %>% filter(date >= as.Date(\"2018-01-01\"))", "arrange(date)", 0,
+  "Fan chart: the data",
+  r"""<p>Why is a row with the last observation added to the forecast table before plotting? What is in each column of that row?</p>""",
+  r"""<p>The forecast starts in 2026Q4 and the history ends in 2026Q3. Without an extra row, the blue line and the bands would start one quarter after the black line, with a visible gap.</p>
+<p>The added row is dated at the last observation, 2026Q3, and every column (point, all quantiles, scenario) equals observed inflation <code>last$pi_cpi</code>: at the origin there is no uncertainty, so the bands have zero width there and open from that point. <code>arrange(date)</code> puts the row first so the lines are drawn in date order.</p>""")
+
+Q(S, "scripts/06_forecasting.qmd", "fan_chart <- ggplot(fan, aes(date)) +", "theme_minimal(base_size = 11)", 0,
+  "Fan chart: the layers",
+  r"""<p>Go through the layers. Why is the 90 % ribbon drawn before the 68 % ribbon? Why <code>annotate()</code> instead of <code>geom_rect()</code> for the SNB range? How would you add a 50 % band?</p>""",
+  r"""<ul>
+<li><code>annotate("rect", ...)</code>: grey rectangle 0–2 % from 2018 to the end. <code>annotate()</code> draws one fixed shape; <code>geom_rect()</code> would draw one rectangle per row of <code>fan</code> (13 overlapping copies).</li>
+<li>Two <code>geom_ribbon()</code>: the area between <code>ymin</code> and <code>ymax</code>. The wide 90 % band (q5–q95) first, light (<code>alpha = 0.18</code>); the 68 % band (q16–q84) on top, darker. Drawn in the other order, the 90 % ribbon would cover the 68 % one.</li>
+<li>Blue line: point forecast; orange dashed: oil scenario; black: observed history (own <code>data = history</code>).</li>
+<li>The subtitle is built with <code>paste0()</code> from <code>oil_shock_size</code> and <code>oil_shock_date</code>, so it stays correct when the scenario settings change.</li>
+</ul>
+<p>50 % band: compute <code>q25 = point - qnorm(0.75) * sd</code> and <code>q75</code> in the density table (and in the added origin row), then one more <code>geom_ribbon(aes(ymin = q25, ymax = q75), ...)</code> after the 68 % ribbon with a higher alpha.</p>""")
