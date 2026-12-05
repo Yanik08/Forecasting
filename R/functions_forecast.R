@@ -1,105 +1,100 @@
 # Forecast functions ---------------------------------------------------------
-# Point forecasts of each block, written as loops (no forecast package), and
-# their aggregation to headline CPI. Used by scripts/04_model_estimation.R,
-# 05_evaluation.R and 06_forecasting.R.
-#
-# All forecast functions return a matrix with one row per horizon and one
-# column per path. With zero shocks and one column we get the point forecast
-# (the optimal forecast).
+# Point forecasts of each block and their aggregation to headline CPI.
+# Used by 04, 05 and 06.
 #   T = last observed quarter (the forecast origin), h = 1, ..., H.
 
 
 # ARIMA blocks ---------------------------------------------------------------
 
-# Optimal forecast: iterate x forward, then cumulate back
-# to log levels. `shocks` is an h x N matrix of future eps (zeros = point
-# forecast: future shocks have expectation zero). Past values of x and of
-# the residuals stay as observed, which is why eps_T matters for h = 1 when
-# the model has an MA term.
-# Returns an h x N matrix of forecast log levels y_{T+1}, ..., y_{T+h}.
-arima_paths <- function(fit, y, h, shocks = matrix(0, h, 1)) {
+# Optimal h-step forecast of an ARIMA(p,1,q) with drift, dummies and driver,
+# fitted by fit_arima() on the adjusted log level y.
+#   1. x = observed inflation minus drift, dummy effects and driver
+#      contribution: the ARMA part.
+#   2. Iterate the ARMA equation forward, with future shocks = 0 (their
+#      expectation) and past values and residuals as observed.
+#   3. Add back the drift and the future driver contribution (D = 0 in the
+#      forecast), and cumulate inflation to log levels.
+# Returns the forecast log levels y_{T+1}, ..., y_{T+h}.
+arima_forecast <- function(fit, y, h) {
   cf <- arima_coefs(fit)
+  n  <- length(y)
+  p  <- length(cf$a)
+  q  <- length(cf$m)
 
-  # Effect of the dummies on observed growth: delta inside each dummy period
-  dummy_effect <- 0
+  # Effect of the dummies on observed inflation: delta inside each period
+  dummy_effect <- rep(0, n - 1)
   if (!is.null(fit$dummy_growth)) {
     dummy_effect <- drop(fit$dummy_growth[-1, , drop = FALSE] %*% cf$delta)
   }
 
-  # Contribution of the driver to growth: beta' (change in the lagged
-  # levels), observed in the sample and from driver_future() in the forecast
-  driver_hist <- 0
-  driver_fut  <- 0
+  # Contribution of the driver: beta' (change in the lagged levels), observed
+  # in the sample and from driver_future() over the horizon
+  driver_hist <- rep(0, n - 1)
+  driver_fut  <- rep(0, h)
   if (!is.null(fit$driver_levels)) {
-    levels  <- rbind(fit$driver_levels, driver_future(fit, h))
-    contrib <- as.numeric(diff(levels) %*% cf$beta)
-    driver_hist <- contrib[1:(length(y) - 1)]
-    driver_fut  <- contrib[length(y) - 1 + 1:h]
+    levels  <- rbind(fit$driver_levels, driver_future(fit, h))   # n + h rows
+    contrib <- drop(diff(levels) %*% cf$beta)                     # n + h - 1 values
+    driver_hist <- contrib[1:(n - 1)]
+    driver_fut  <- contrib[n - 1 + 1:h]
   }
 
-  # Observed x and residuals (aligned with diff(y))
-  x_hist <- diff(y) - cf$mu - dummy_effect - driver_hist
-  e_hist <- as.numeric(residuals(fit))[-1]
-  n_x <- length(x_hist)
-  N   <- ncol(shocks)
-  p   <- length(cf$a)
-  q   <- length(cf$m)
+  # 1. Observed ARMA part and residuals, then h zeros for the future
+  x <- diff(y) - cf$mu - dummy_effect - driver_hist
+  e <- as.numeric(residuals(fit))[-1]
+  m <- length(x)                                 # number of observed values
+  x <- c(x, rep(0, h))
+  e <- c(e, rep(0, h))                           # future shocks = 0
 
-  # One column per path: past values, then the h future quarters
-  X <- matrix(c(x_hist, rep(0, h)), n_x + h, N)
-  E <- matrix(c(e_hist, rep(0, h)), n_x + h, N)
-  E[n_x + 1:h, ] <- shocks
-
+  # 2. ARMA recursion
   for (j in 1:h) {
-    t  <- n_x + j
+    t  <- m + j
     ar <- 0
     ma <- 0
-    if (p > 0) ar <- colSums(cf$a * X[t - 1:p, , drop = FALSE])
-    if (q > 0) ma <- colSums(cf$m * E[t - 1:q, , drop = FALSE])
-    X[t, ] <- ar + E[t, ] + ma
+    for (i in seq_len(p)) ar <- ar + cf$a[i] * x[t - i]
+    for (i in seq_len(q)) ma <- ma + cf$m[i] * e[t - i]
+    x[t] <- ar + ma
   }
 
-  # q-q inflation forecasts (D = 0), then cumulated to log levels
-  dy <- X[n_x + 1:h, , drop = FALSE] + cf$mu + driver_fut
-  y[length(y)] + matrix(apply(dy, 2, cumsum), h, N)
+  # 3. Forecast q-o-q inflation, cumulated from the last observed level
+  dy <- x[m + 1:h] + cf$mu + driver_fut
+  y[n] + cumsum(dy)
 }
 
 
 # Oil ECM -------------------------------------------------------------------
 
-# The three forecast equations, iterated for h = 1, ..., H:
-#   d_oil_{T+h} = c + alpha ect_{T+h-1} + b0 d_brent_{T+h} + ... (short run)
-#   oil_{T+h}   = oil_{T+h-1} + d_oil_{T+h}
-#   ect_{T+h}   = oil_{T+h} - b0 - b1 brent_{T+h} - b2 usd_{T+h} - delta (T+h)
-# brent_fc, usd_fc: h x N matrices of driver log levels for T+1, ..., T+h.
-# shocks: h x N matrix of short-run shocks (zeros = point forecast).
-ecm_paths <- function(fit, h, brent_fc, usd_fc, shocks = matrix(0, h, 1)) {
-  b  <- coef(fit$sr)
-  lr <- coef(fit$lr)
+# The three equations, iterated for j = 1, ..., h:
+#   d_oil_{T+j} = c + alpha ect_{T+j-1} + l_b d_brent_{T+j} + l_s d_usd_{T+j}
+#                 + phi d_oil_{T+j-1} + l_b1 d_brent_{T+j-1} + l_s1 d_usd_{T+j-1}
+#   oil_{T+j}   = oil_{T+j-1} + d_oil_{T+j}
+#   ect_{T+j}   = oil_{T+j} - b0 - b1 brent_{T+j} - b2 usd_{T+j} - zeta (T+j)
+# brent_fc, usd_fc: log levels of Brent and CHF/USD for T+1, ..., T+h.
+# Returns the forecast log levels of oil products.
+ecm_forecast <- function(fit, h, brent_fc, usd_fc) {
+  b  <- coef(fit$sr)                             # short run
+  lr <- coef(fit$lr)                             # long run
   n  <- fit$n
-  N  <- ncol(shocks)
 
-  # Values at the origin T, one per path
-  oil_prev   <- rep(fit$oil[n], N)
-  ect_prev   <- rep(fit$ect[n], N)
-  doil_prev  <- rep(fit$oil[n] - fit$oil[n - 1], N)
-  brent_prev <- rep(fit$brent[n], N)
-  usd_prev   <- rep(fit$usd[n], N)
-  dbr_prev   <- rep(fit$brent[n] - fit$brent[n - 1], N)
-  dus_prev   <- rep(fit$usd[n] - fit$usd[n - 1], N)
+  # Values at the origin T
+  oil_prev   <- fit$oil[n]
+  ect_prev   <- fit$ect[n]
+  doil_prev  <- fit$oil[n]   - fit$oil[n - 1]
+  brent_prev <- fit$brent[n]
+  usd_prev   <- fit$usd[n]
+  dbr_prev   <- fit$brent[n] - fit$brent[n - 1]
+  dus_prev   <- fit$usd[n]   - fit$usd[n - 1]
 
-  out <- matrix(NA_real_, h, N)
+  out <- numeric(h)
   for (j in 1:h) {
-    dbr <- brent_fc[j, ] - brent_prev
-    dus <- usd_fc[j, ] - usd_prev
+    dbr  <- brent_fc[j] - brent_prev
+    dus  <- usd_fc[j] - usd_prev
     doil <- b[["(Intercept)"]] + b[["ect_l1"]] * ect_prev +
-      b[["d_brent"]] * dbr + b[["d_usd"]] * dus +
-      b[["d_oil_l1"]] * doil_prev +
-      b[["d_brent_l1"]] * dbr_prev + b[["d_usd_l1"]] * dus_prev + shocks[j, ]
+            b[["d_brent"]] * dbr + b[["d_usd"]] * dus +
+            b[["d_oil_l1"]] * doil_prev + b[["d_brent_l1"]] * dbr_prev + b[["d_usd_l1"]] * dus_prev
     oil_now <- oil_prev + doil
-    ect_now <- oil_now - lr[["(Intercept)"]] - lr[["brent"]] * brent_fc[j, ] -
-      lr[["usd"]] * usd_fc[j, ] - lr[["trend"]] * (n + j)
-    out[j, ] <- oil_now
+    ect_now <- oil_now - lr[["(Intercept)"]] - lr[["brent"]] * brent_fc[j] -
+               lr[["usd"]] * usd_fc[j] - lr[["trend"]] * (n + j)
+    out[j] <- oil_now
 
     # move one quarter forward
     oil_prev   <- oil_now
@@ -107,92 +102,67 @@ ecm_paths <- function(fit, h, brent_fc, usd_fc, shocks = matrix(0, h, 1)) {
     doil_prev  <- doil
     dbr_prev   <- dbr
     dus_prev   <- dus
-    brent_prev <- brent_fc[j, ]
-    usd_prev   <- usd_fc[j, ]
+    brent_prev <- brent_fc[j]
+    usd_prev   <- usd_fc[j]
   }
   out
 }
 
-# Random walk for a driver: the last observed log level, held for h quarters
-random_walk <- function(x, h, N = 1) matrix(x[length(x)], h, N)
+# Random walk: the last observed value, held for h quarters
+random_walk <- function(x, h) rep(x[length(x)], h)
 
-# Year-on-year inflation over the forecast horizon: forecast log level minus
-# the level four quarters earlier (observed for h <= 4, forecast afterwards).
-# y_hist: observed log levels up to T; y_fc: forecast log levels T+1..T+h.
+# Year-on-year inflation over the horizon: forecast log level minus the
+# level four quarters earlier (observed for h <= 4, forecast afterwards).
 yoy_forecast <- function(y_hist, y_fc) {
-  y_all <- c(y_hist, drop(y_fc))
+  y_all <- c(y_hist, y_fc)
   n <- length(y_hist)
-  h <- length(y_all) - n
-  y_all[n + 1:h] - y_all[n + 1:h - 4]
+  h <- length(y_fc)
+  out <- numeric(h)
+  for (j in 1:h) out[j] <- y_all[n + j] - y_all[n + j - 4]
+  out
 }
 
 
 # Aggregation to headline CPI -----------------------------------------------
 
-# The CPI is chained every December with that year's basket weights. In
-# quarterly data we link at Q4 (the quarter that contains December):
-#   P_cpi(t) = P_cpi(Q4 of previous year) *
-#              sum_i w_i * P_i(t) / P_i(Q4 of previous year) / sum_i w_i
-# Forecast quarters use one fixed weight vector (random walk on the weights:
-# the last observed weights are held over the horizon).
-#
-# hist:     observed data up to the origin T (from load_quarterly)
-# fc_dates: the h forecast dates
-# fc_y:     named list (block_names) of h x N matrices of forecast log levels
-# w:        named vector of block weights (same names as block_names)
-# Returns an h x N matrix of forecast headline y-y inflation (%).
+# The CPI is chained every December with that year's weights. In quarterly
+# data we link at Q4 (the quarter that contains December):
+#   P_cpi(t) = P_cpi(Q4) * sum_i w_i P_i(t) / P_i(Q4) / sum_i w_i
+# where Q4 is the fourth quarter of the previous year. The weights w are held
+# fixed over the horizon (random walk on the weights).
+#   hist:     observed data up to the origin (from load_quarterly)
+#   fc_dates: the h forecast dates
+#   fc_y:     list of forecast log levels, one element per block
+# Returns forecast headline y-y inflation (%).
 aggregate_headline <- function(hist, fc_dates, fc_y, w) {
   h <- length(fc_dates)
-  N <- ncol(fc_y[[1]])
 
-  # Forecast index levels of each block
-  lev <- list()
-  for (b in names(fc_y)) lev[[b]] <- exp(fc_y[[b]] / 100)
+  # Index levels, observed and forecast, for headline and each block
+  dates <- c(hist$date, fc_dates)
+  level <- list(cpi = c(hist$cpi_total, rep(NA, h)))
+  for (b in block_names) level[[b]] <- c(hist[[paste0("cpi_", b)]], exp(fc_y[[b]] / 100))
 
-  # Observed index level of a block ("cpi" = headline) at a date
-  hist_level <- function(block, date) {
-    if (block == "cpi") col <- "cpi_total"
-    else                col <- paste0("cpi_", block)
-    hist[[col]][hist$date == date]
-  }
-
-  # Headline index level, quarter by quarter
-  head_lev <- matrix(NA_real_, h, N)
+  # Headline level of each forecast quarter, in date order, so that a Q4
+  # used as base later is already computed
+  n <- nrow(hist)
   for (j in 1:h) {
-    base_date <- as.Date(paste0(year(fc_dates[j]) - 1, "-10-01"))   # Q4 of previous year
-    k <- match(base_date, fc_dates)                     # is the base in the forecast?
-    if (is.na(k)) base_head <- hist_level("cpi", base_date)
-    else          base_head <- head_lev[k, ]
+    t    <- n + j
+    base <- which(dates == as.Date(paste0(year_of(dates[t]) - 1, "-10-01")))  # Q4 of last year
     link <- 0
-    for (b in block_names) {
-      if (is.na(k)) base_b <- hist_level(b, base_date)
-      else          base_b <- lev[[b]][k, ]
-      link <- link + w[[b]] * lev[[b]][j, ] / base_b
-    }
-    head_lev[j, ] <- base_head * link / sum(w)
+    for (b in block_names) link <- link + w[[b]] * level[[b]][t] / level[[b]][base]
+    level$cpi[t] <- level$cpi[base] * link / sum(w)
   }
 
-  # y-y inflation: the level four quarters earlier is observed or forecast
-  y_head <- log100(head_lev)
-  pi <- matrix(NA_real_, h, N)
-  for (j in 1:h) {
-    lag_date <- seq(fc_dates[j], by = "-1 year", length.out = 2)[2]
-    k <- match(lag_date, fc_dates)
-    if (is.na(k)) y_lag <- log100(hist_level("cpi", lag_date))
-    else          y_lag <- y_head[k, ]
-    pi[j, ] <- y_head[j, ] - y_lag
-  }
-  pi
+  # y-y inflation: compared with the level four quarters earlier
+  y <- log100(level$cpi)
+  y[n + 1:h] - y[n + 1:h - 4]
 }
 
 
 # One full forecast from an origin ------------------------------------------
 
-# Step 1: seasonal adjustment and estimation on `hist` (data up to the
-# origin). X-13 on each block, then the ECM on adjusted oil products and an
-# ARIMA on each other adjusted block.
-# Returns, per block: sa (adjusted log level), sf_fc (seasonal component
-# forecast for H quarters), and the fitted models (ecm, arima).
+# Step 1: X-13 on each block, then the ECM on adjusted oil products and an
+# ARIMA on each other adjusted block, all on `hist` (data up to the origin).
 fit_blocks <- function(hist, H, specs) {
   adj <- list()
   for (b in block_names) {
@@ -206,22 +176,20 @@ fit_blocks <- function(hist, H, specs) {
   list(adj = adj, ecm = ecm, arima = arima_fits)
 }
 
-# Step 2: forecast. Each block is forecast on the adjusted scale (random-walk
-# Brent and USD/CHF for the ECM), the X-13 seasonal component is added back,
-# and the four blocks are aggregated to headline y-y inflation for
-# h = 1, ..., H. Used for the recursive evaluation (05) and the final
-# forecast (06). `fits` can be passed to avoid estimating twice.
-forecast_point <- function(hist, H, specs, fits = fit_blocks(hist, H, specs)) {
+# Step 2: forecast each block on the adjusted scale (random-walk Brent and
+# CHF/USD for the ECM), add the X-13 seasonal component back, and aggregate
+# to headline y-y inflation for h = 1, ..., H. Used by 05 and 06.
+forecast_point <- function(hist, H, specs) {
+  fits <- fit_blocks(hist, H, specs)
   fc_dates <- seq(max(hist$date), by = "quarter", length.out = H + 1)[-1]
 
   fc_y <- list()
-  fc_y$oil <- ecm_paths(fits$ecm, H, random_walk(hist$y_brent, H),
-                        random_walk(hist$y_usd, H)) + fits$adj$oil$sf_fc
-  for (b in names(fits$arima)) {
-    fc_y[[b]] <- arima_paths(fits$arima[[b]], fits$adj[[b]]$sa, H) + fits$adj[[b]]$sf_fc
+  fc_y$oil <- ecm_forecast(fits$ecm, H, random_walk(hist$y_brent, H),
+                           random_walk(hist$y_usd, H)) + fits$adj$oil$sf_fc
+  for (b in c("rent", "imp_xoil", "dom_xrent")) {
+    fc_y[[b]] <- arima_forecast(fits$arima[[b]], fits$adj[[b]]$sa, H) + fits$adj[[b]]$sf_fc
   }
-  fc_y <- fc_y[block_names]
 
-  headline <- drop(aggregate_headline(hist, fc_dates, fc_y, latest_weights(hist)))
+  headline <- aggregate_headline(hist, fc_dates, fc_y, latest_weights(hist))
   list(dates = fc_dates, blocks = fc_y, fits = fits, headline = headline)
 }

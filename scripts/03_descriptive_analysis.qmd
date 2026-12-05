@@ -45,29 +45,32 @@ series_names <- c(y_cpi       = "Headline CPI",
                   y_imp_xoil  = "Imported excl. oil",
                   y_dom_xrent = "Domestic excl. rents")
 
-# Long format (one row per quarter and series), with the quarterly change
-# (q-o-q) and the change over 4 quarters (y-o-y), both in %
-inflation <- quarterly %>%
-  select(date, all_of(names(series_names))) %>%
-  pivot_longer(-date, names_to = "series", values_to = "log_index") %>%
-  group_by(series) %>%
-  mutate(qoq = log_index - lag(log_index),
-         yoy = log_index - lag(log_index, 4)) %>%
-  ungroup() %>%
-  mutate(series = factor(series_names[series], levels = series_names))
+# One row per quarter and series, with the quarterly change (q-o-q) and the
+# change over 4 quarters (y-o-y), both in %
+inflation <- NULL
+for (v in names(series_names)) {
+  y <- quarterly[[v]]
+  inflation <- rbind(inflation, data.frame(date      = quarterly$date,
+                                           series    = series_names[[v]],
+                                           log_index = y,
+                                           qoq       = y - lag_k(y, 1),
+                                           yoy       = y - lag_k(y, 4)))
+}
 
 # Levels: trends and breaks
-ggplot(inflation, aes(date, log_index)) +
-  geom_line() +
-  facet_wrap(~ series, scales = "free_y", ncol = 2) +
-  labs(title = "CPI blocks, 100 x log(index)", x = NULL, y = NULL)
+par(mfrow = c(3, 2), mar = c(2, 3, 2, 1))
+for (s in series_names) {
+  d <- inflation[inflation$series == s, ]
+  plot(d$date, d$log_index, type = "l", main = s, xlab = "", ylab = "")
+}
 
-# Year-on-year inflation: the deflation episodes and the 2022 surge
-ggplot(filter(inflation, !is.na(yoy)), aes(date, yoy)) +
-  geom_hline(yintercept = 0, colour = "grey50") +
-  geom_line() +
-  facet_wrap(~ series, scales = "free_y", ncol = 2) +
-  labs(title = "Year-on-year inflation, in %", x = NULL, y = NULL)
+# Year-on-year inflation, in %: the deflation episodes and the 2022 surge
+par(mfrow = c(3, 2), mar = c(2, 3, 2, 1))
+for (s in series_names) {
+  d <- inflation[inflation$series == s, ]
+  plot(d$date, d$yoy, type = "l", main = s, xlab = "", ylab = "")
+  abline(h = 0, col = "grey50")
+}
 ```
 
 1.  Two regimes. All blocks show high inflation from 1989 to 1993 (rents up to 10 %, headline about 6 %), and inflation remains below 3 % afterwards. Since the early 1990s differ clearly from the rest of the sample, we start the estimation sample in 2000.
@@ -86,32 +89,25 @@ ggplot(filter(inflation, !is.na(yoy)), aes(date, yoy)) +
 
 ```{r}
 # Sub-periods seen in the plots
-inflation <- inflation %>%
-  mutate(period = case_when(year(date) <= 1993 ~ "1988-1993 high inflation",
-                            year(date) <= 2008 ~ "1994-2008 low inflation",
-                            year(date) <= 2016 ~ "2009-2016 strong franc",
-                            year(date) <= 2020 ~ "2017-2020",
-                            TRUE               ~ "2021-2026 surge and fall"))
+year <- year_of(inflation$date)
+inflation$period <- ifelse(year <= 1993, "1988-1993 high inflation",
+                    ifelse(year <= 2008, "1994-2008 low inflation",
+                    ifelse(year <= 2016, "2009-2016 strong franc",
+                    ifelse(year <= 2020, "2017-2020", "2021-2026 surge and fall"))))
 
 # Quarterly inflation (q-o-q, in %), whole sample from 2000
-inflation %>%
-  filter(year(date) >= 2000) %>%
-  group_by(series) %>%
-  summarise(quarters = sum(!is.na(qoq)),
-            mean     = mean(qoq),
-            sd       = sd(qoq),
-            min      = min(qoq),
-            max      = max(qoq),
-            share_negative = mean(qoq < 0)) %>%
-  mutate(across(where(is.double), ~ round(.x, 2)))
+stats <- NULL
+for (s in series_names) {
+  x <- inflation$qoq[inflation$series == s & year_of(inflation$date) >= 2000]
+  stats <- rbind(stats, data.frame(series = s, quarters = length(x), mean = mean(x), sd = sd(x),
+                                   min = min(x), max = max(x), share_negative = mean(x < 0)))
+}
+stats[, -1] <- round(stats[, -1], 2)
+stats
 
 # Mean year-on-year inflation (in %) by sub-period
-inflation %>%
-  filter(!is.na(yoy)) %>%
-  group_by(series, period) %>%
-  summarise(mean_yoy = round(mean(yoy), 2), .groups = "drop") %>%
-  pivot_wider(names_from = series, values_from = mean_yoy) %>%
-  as.data.frame()          # data.frame shows all columns
+d <- inflation[!is.na(inflation$yoy), ]
+round(tapply(d$yoy, list(d$period, d$series), mean), 2)[, series_names]
 ```
 
 The blocks behave very differently, which supports modelling them separately. Oil products are the most volatile, with a standard deviation 23 times that of rents. Rents are stable and almost always rising (only 8 % of quarters are negative). Imported excl. oil falls more often than it rises.
@@ -131,52 +127,38 @@ driver_names <- c(y_brent = "Brent (USD per barrel)",
                   y_usd   = "CHF per USD",
                   y_oil   = "Oil products (CPI)")
 
-oil_drivers <- quarterly %>%
-  select(date, all_of(names(driver_names))) %>%
-  pivot_longer(-date, names_to = "series", values_to = "log_level") %>%
-  group_by(series) %>%
-  mutate(qoq = log_level - lag(log_level),
-         yoy = log_level - lag(log_level, 4)) %>%
-  ungroup() %>%
-  mutate(series = factor(driver_names[series], levels = driver_names))
-
 # Levels in the original units
-quarterly %>%
-  filter(!is.na(brent_usd)) %>%
-  select(date, `Brent (USD per barrel)` = brent_usd, `CHF per USD` = chf_per_usd) %>%
-  pivot_longer(-date) %>%
-  ggplot(aes(date, value)) +
-  geom_line() +
-  facet_wrap(~ name, scales = "free_y", ncol = 1) +
-  labs(title = "Oil drivers, levels", x = NULL, y = NULL)
+d <- quarterly[!is.na(quarterly$brent_usd), ]
+par(mfrow = c(2, 1), mar = c(2, 3, 2, 1))
+plot(d$date, d$brent_usd,   type = "l", main = "Brent (USD per barrel)", xlab = "", ylab = "")
+plot(d$date, d$chf_per_usd, type = "l", main = "CHF per USD", xlab = "", ylab = "")
 
 # Year-on-year change, in %: Brent moves much more than oil products
-ggplot(filter(oil_drivers, !is.na(yoy)), aes(date, yoy)) +
-  geom_hline(yintercept = 0, colour = "grey50") +
-  geom_line() +
-  facet_wrap(~ series, ncol = 1) +
-  labs(title = "Oil drivers and oil products, year-on-year change in %", x = NULL, y = NULL)
+par(mfrow = c(3, 1), mar = c(2, 3, 2, 1))
+for (v in names(driver_names)) {
+  y <- quarterly[[v]]
+  plot(quarterly$date, y - lag_k(y, 4), type = "l", main = driver_names[[v]], xlab = "", ylab = "")
+  abline(h = 0, col = "grey50")
+}
 
 # Quarterly change (q-o-q, in %), from 2000, as for the blocks
-oil_drivers %>%
-  filter(year(date) >= 2000, !is.na(qoq)) %>%
-  group_by(series) %>%
-  summarise(quarters = n(),
-            mean     = mean(qoq),
-            sd       = sd(qoq),
-            min      = min(qoq),
-            max      = max(qoq),
-            share_negative = mean(qoq < 0)) %>%
-  mutate(across(where(is.double), ~ round(.x, 2)))
+from_2000 <- year_of(quarterly$date) >= 2000
+qoq <- data.frame(row.names = 1:sum(from_2000))
+for (v in names(driver_names)) {
+  y <- quarterly[[v]]
+  qoq[[driver_names[[v]]]] <- (y - lag_k(y, 1))[from_2000]
+}
+stats <- NULL
+for (s in names(qoq)) {
+  x <- qoq[[s]]
+  stats <- rbind(stats, data.frame(series = s, quarters = length(x), mean = mean(x), sd = sd(x),
+                                   min = min(x), max = max(x), share_negative = mean(x < 0)))
+}
+stats[, -1] <- round(stats[, -1], 2)
+stats
 
 # Correlation of the quarterly changes, from 2000
-oil_drivers %>%
-  filter(year(date) >= 2000, !is.na(qoq)) %>%
-  select(date, series, qoq) %>%
-  pivot_wider(names_from = series, values_from = qoq) %>%
-  select(-date) %>%
-  cor() %>%
-  round(2)
+round(cor(qoq), 2)
 ```
 
 Brent is the most volatile series of the project: its quarterly change has a standard deviation of 16 %, against 6.5 % for oil products. Its largest falls are 2008Q4 (−74 log points, about −52 %), 2020Q2 (−54) and 2015Q1 (−35), and its largest rise is the rebound of 2020Q3 (+38). Brent rose from about 20–30 USD per barrel in 2000–2002 to 121 in 2008, and has since moved between about 30 and 120 without a lasting trend.
@@ -195,29 +177,26 @@ Quarterly changes in oil products are strongly correlated with Brent (0.78) and 
 # same mean inflation"
 
 # Quarterly inflation from 2000, with two halves to see if the pattern changed
-seasonality <- inflation %>%
-  filter(year(date) >= 2000, !is.na(qoq)) %>%
-  mutate(sample = if_else(year(date) <= 2012, "2000-2012", "2013-2026"))
+seasonality <- inflation[year_of(inflation$date) >= 2000 & !is.na(inflation$qoq), ]
+seasonality$sample <- ifelse(year_of(seasonality$date) <= 2012, "2000-2012", "2013-2026")
 
 # Test for each series, on the whole sample and on each half
-tests <- tibble()
-for (s in levels(seasonality$series)) {
-  data_s <- filter(seasonality, series == s)
+tests <- NULL
+for (s in series_names) {
   for (smp in c("2000-2012", "2000-2026", "2013-2026")) {
-    if (smp == "2000-2026") data_smp <- data_s
-    else                    data_smp <- filter(data_s, sample == smp)
-    tests <- bind_rows(tests, tibble(series = s, sample = smp, seasonal_test(data_smp)))
+    d <- seasonality[seasonality$series == s, ]
+    if (smp != "2000-2026") d <- d[d$sample == smp, ]
+    tests <- rbind(tests, data.frame(series = s, sample = smp, seasonal_test(d$date, d$qoq)))
   }
 }
-as.data.frame(tests)
+tests
 
 # Mean q-o-q inflation by quarter: the seasonal pattern itself
-seasonality %>%
-  mutate(q = paste0("Q", quarter(date))) %>%
-  group_by(series, sample, q) %>%
-  summarise(mean_qoq = round(mean(qoq), 2), .groups = "drop") %>%
-  pivot_wider(names_from = q, values_from = mean_qoq) %>%
-  as.data.frame()
+for (smp in c("2000-2012", "2013-2026")) {
+  d <- seasonality[seasonality$sample == smp, ]
+  cat("\n", smp, "\n")
+  print(round(tapply(d$qoq, list(d$series, paste0("Q", quarter_of(d$date))), mean), 2)[series_names, ])
+}
 ```
 
 The blocks fall into three groups.
@@ -238,7 +217,7 @@ We adjust each block with X-13ARIMA-SEATS and estimate all models on the adjuste
 
 ```{r x13}
 # Estimation sample: 2000Q1 onwards
-sample_2000 <- filter(quarterly, date >= start_estimation)
+sample_2000 <- quarterly[quarterly$date >= start_estimation, ]
 
 # The 4 blocks
 blocks <- c(oil       = "Oil products",
@@ -246,60 +225,54 @@ blocks <- c(oil       = "Oil products",
             imp_xoil  = "Imported excl. oil",
             dom_xrent = "Domestic excl. rents")
 
-# X-13 on each block (x13_adjust() in R/functions_seasonal.R, the same function as in
-# 04-06). The adjusted series (sa_oil, sa_rent, ...) are added to the sample.
+# X-13 on each block (x13_adjust() in R/functions_seasonal.R, the same
+# function as in 04-06). The adjusted series (sa_oil, sa_rent, ...) are added
+# to the sample.
 x13_fits <- list()
 for (b in names(blocks)) {
-  x13_fits[[b]] <- x13_adjust(sample_2000[[paste0("cpi_", b)]],
-                              start_date = min(sample_2000$date), h = 4)
+  x13_fits[[b]] <- x13_adjust(sample_2000[[paste0("cpi_", b)]], min(sample_2000$date), h = 4)
   sample_2000[[paste0("sa_", b)]] <- x13_fits[[b]]$sa
 }
 
 # Summary per block: X-13 model, outliers it detects, whether the series is
 # adjusted, and the QS test (H0 = no seasonality) before and after adjustment
 # (after adjustment it should not reject)
-x13_summary <- tibble()
+x13_summary <- NULL
 for (b in names(blocks)) {
   m        <- x13_fits[[b]]$model
-  qs_m     <- seasonal::qs(m)
-  outliers <- grep("^(AO|LS|TC)", names(coef(m)), value = TRUE)   # outlier terms
-  x13_summary <- bind_rows(x13_summary, tibble(
+  qs       <- seasonal::qs(m)
+  outliers <- grep("^(AO|LS|TC)", names(coef(m)), value = TRUE)    # outlier terms
+  x13_summary <- rbind(x13_summary, data.frame(
     block         = blocks[[b]],
     x13_model     = m$model$arima$model,
     outliers      = paste(outliers, collapse = ", "),
     seasonal      = any(x13_fits[[b]]$sa != sample_2000[[paste0("y_", b)]]),
-    qs_p_raw      = round(qs_m["qssori", "p-val"], 3),
-    qs_p_adjusted = round(qs_m["qssadj", "p-val"], 3)))
+    qs_p_raw      = round(qs["qssori", "p-val"], 3),
+    qs_p_adjusted = round(qs["qssadj", "p-val"], 3)))
 }
-as.data.frame(x13_summary)
+x13_summary
 ```
 
 ```{r x13-plots}
 # Seasonal component over time, in % of the level (0 = no seasonal effect),
-# and standard deviation of q-o-q inflation, raw and adjusted
-seasonal_parts <- tibble()
-volatility     <- tibble()
+# one line per quarter, and standard deviation of q-o-q inflation, raw and
+# adjusted
+volatility <- NULL
+par(mfrow = c(2, 2), mar = c(2, 3, 2, 1))
 for (b in names(blocks)) {
-  y_raw <- sample_2000[[paste0("y_", b)]]
-  sa    <- sample_2000[[paste0("sa_", b)]]
-  seasonal_parts <- bind_rows(seasonal_parts,
-                              tibble(block = blocks[[b]], date = sample_2000$date,
-                                     seasonal = y_raw - sa))
-  volatility <- bind_rows(volatility,
-                          tibble(block       = blocks[[b]],
-                                 sd_raw      = round(sd(diff(y_raw)), 2),
-                                 sd_adjusted = round(sd(diff(sa)), 2)))
+  y_raw    <- sample_2000[[paste0("y_", b)]]
+  sa       <- sample_2000[[paste0("sa_", b)]]
+  seasonal <- y_raw - sa
+  quarter  <- quarter_of(sample_2000$date)
+  plot(sample_2000$date, seasonal, type = "n", main = blocks[[b]], xlab = "", ylab = "")
+  for (k in 1:4) lines(sample_2000$date[quarter == k], seasonal[quarter == k], col = k)
+  abline(h = 0, col = "grey50")
+  volatility <- rbind(volatility, data.frame(block       = blocks[[b]],
+                                             sd_raw      = round(sd(diff(y_raw)), 2),
+                                             sd_adjusted = round(sd(diff(sa)), 2)))
 }
-
-seasonal_parts %>%
-  mutate(block = factor(block, levels = blocks)) %>%
-  ggplot(aes(date, seasonal, colour = paste0("Q", quarter(date)))) +
-  geom_hline(yintercept = 0, colour = "grey50") +
-  geom_line() +
-  facet_wrap(~ block, scales = "free_y") +
-  labs(title = "X-13 seasonal component, in %", colour = NULL, x = NULL, y = NULL)
-
-as.data.frame(volatility)
+legend("topright", paste0("Q", 1:4), col = 1:4, lty = 1, bty = "n")
+volatility
 ```
 
 X-13 confirms the results of section 3.1:
@@ -323,27 +296,28 @@ test_vars <- c("sa_oil", "sa_rent", "sa_imp_xoil", "sa_dom_xrent",
 # ADF:  H0 = unit root (non-stationary). Reject if stat < 5% critical value.
 # KPSS: H0 = stationary.                 Reject if stat > 5% critical value.
 # Levels: with constant and trend. First differences: with constant only.
-# ADF lags chosen by BIC (max 4 = one year).
-unit_roots <- tibble()
+# ADF lags chosen by BIC (max 4 = one year). Tests and critical values from
+# the urca package.
+unit_roots <- NULL
 for (v in test_vars) {
   x      <- sample_2000[[v]]
-  adf_l  <- ur.df(x,       type = "trend", lags = 4, selectlags = "BIC")
-  adf_d  <- ur.df(diff(x), type = "drift", lags = 4, selectlags = "BIC")
-  kpss_l <- ur.kpss(x,       type = "tau")
-  kpss_d <- ur.kpss(diff(x), type = "mu")
-  unit_roots <- bind_rows(unit_roots, tibble(
+  adf_l  <- urca::ur.df(x,       type = "trend", lags = 4, selectlags = "BIC")
+  adf_d  <- urca::ur.df(diff(x), type = "drift", lags = 4, selectlags = "BIC")
+  kpss_l <- urca::ur.kpss(x,       type = "tau")
+  kpss_d <- urca::ur.kpss(diff(x), type = "mu")
+  unit_roots <- rbind(unit_roots, data.frame(
     series     = v,
     adf_level  = adf_l@teststat[1], adf_level_cv5  = adf_l@cval[1, "5pct"],
     kpss_level = kpss_l@teststat,   kpss_level_cv5 = kpss_l@cval[1, "5pct"],
     adf_diff   = adf_d@teststat[1], adf_diff_cv5   = adf_d@cval[1, "5pct"],
     kpss_diff  = kpss_d@teststat,   kpss_diff_cv5  = kpss_d@cval[1, "5pct"]))
 }
-
-unit_roots %>%
-  mutate(level_stationary = adf_level < adf_level_cv5 & kpss_level < kpss_level_cv5,
-         diff_stationary  = adf_diff  < adf_diff_cv5  & kpss_diff  < kpss_diff_cv5,
-         across(where(is.double), ~ round(.x, 2))) %>%
-  as.data.frame()
+unit_roots$level_stationary <- unit_roots$adf_level < unit_roots$adf_level_cv5 &
+                               unit_roots$kpss_level < unit_roots$kpss_level_cv5
+unit_roots$diff_stationary  <- unit_roots$adf_diff < unit_roots$adf_diff_cv5 &
+                               unit_roots$kpss_diff < unit_roots$kpss_diff_cv5
+unit_roots[, 2:9] <- round(unit_roots[, 2:9], 2)
+unit_roots
 ```
 
 All series are I(1): both tests find a unit root in levels (ADF does not reject, KPSS rejects) and stationarity in first differences (ADF between −3.56 and −7.76, against a critical value of −2.88). We therefore use d = 1 for the three ARIMA blocks, i.e. we model quarterly inflation rather than the price level, as is standard for price indices.
@@ -353,7 +327,7 @@ Since oil products, Brent and the exchange rate are all I(1), we can test whethe
 # 5. Model selection: ARIMA blocks
 
 ```{r arima-selection}
-# The three ARIMA blocks: adjusted log levels, as quarterly time series
+# The three ARIMA blocks: adjusted log levels
 arima_vars <- c(rent = "sa_rent", imp_xoil = "sa_imp_xoil", dom_xrent = "sa_dom_xrent")
 
 # Dummies of each block, with their dates from R/setup.R:
@@ -372,8 +346,8 @@ for (b in names(arima_vars)) {
   block_dummies_no_outlier[[b]] <- character(0)
   for (name in names(arima_specs[[b]]$dummies)) {
     period <- arima_specs[[b]]$dummies[[name]]
-    sample_2000[[name]] <- cumsum(sample_2000$date >= as.Date(period[["from"]]) &
-                                  sample_2000$date <= as.Date(period[["to"]]))
+    D <- sample_2000$date >= as.Date(period[["from"]]) & sample_2000$date <= as.Date(period[["to"]])
+    sample_2000[[name]] <- cumsum(D)
     block_dummies[[b]] <- c(block_dummies[[b]], name)
     if (period[["from"]] != period[["to"]]) {           # a period, not an outlier
       block_dummies_no_outlier[[b]] <- c(block_dummies_no_outlier[[b]], name)
@@ -392,8 +366,7 @@ for (b in names(arima_vars)) {
 #           diff(y)_t = mu + b (x_{t-1} - x_{t-1-K}) + ARMA
 #           (with K = 4: last quarter's year-on-year change of the driver).
 # Both enter in levels (lagged levels, or their sum), which arima()
-# differences together with y. "none" means no driver. Lagged values only,
-# so the driver is known at the forecast origin for the first quarters.
+# differences together with y. "none" means no driver.
 block_driver <- c(rent = "mortgage_rate", imp_xoil = "ea_goods_chf", dom_xrent = "hicp_ea")
 
 # Candidate forms per block. Euro-area goods prices start in 1999Q4, so only
@@ -403,50 +376,51 @@ driver_forms <- list(rent      = c("none", "lag1", "lag2", "lag4"),
                      dom_xrent = c("none", "lag1", "lag4", "sum2", "sum4"))
 
 # Candidates: ARIMA(p,1,q) with drift, p = 0..3, q = 0..2 (12 models), with
-# the dummies of each block, for each form of the driver. BIC chooses the
-# orders and the driver form together, all on the same sample. No seasonal
-# term: the series are seasonally adjusted. Ljung-Box on residuals, 8 lags
-# (2 years): H0 = no autocorrelation. select_models() and make_xreg() are in
-# R/functions_models.R.
-arima_grid            <- select_models(sample_2000, arima_vars, block_dummies,
-                                       block_driver, driver_forms, blocks)
-arima_grid_no_outlier <- select_models(sample_2000, arima_vars, block_dummies_no_outlier,
-                                       block_driver, driver_forms, blocks)
+# the dummies of each block, for each form of the driver (select_arima() in
+# R/functions_models.R). Once with all dummies, once without the outliers.
+arima_grid            <- NULL
+arima_grid_no_outlier <- NULL
+for (b in names(arima_vars)) {
+  y <- sample_2000[[arima_vars[[b]]]]
+  g1 <- select_arima(y, sample_2000, block_dummies[[b]], block_driver[[b]], driver_forms[[b]])
+  g2 <- select_arima(y, sample_2000, block_dummies_no_outlier[[b]], block_driver[[b]], driver_forms[[b]])
+  arima_grid            <- rbind(arima_grid,            data.frame(block = blocks[[b]], g1))
+  arima_grid_no_outlier <- rbind(arima_grid_no_outlier, data.frame(block = blocks[[b]], g2))
+}
 
 # Best 3 models by BIC in each block
-arima_grid %>%
-  group_by(block) %>%
-  slice_min(bic, n = 3) %>%
-  mutate(across(c(aic, bic, lb_p), ~ round(.x, 3))) %>%
-  as.data.frame()
+for (b in names(arima_vars)) {
+  g <- arima_grid[arima_grid$block == blocks[[b]], ]
+  print(g[order(g$bic)[1:3], ], digits = 4)
+}
 ```
 
 ```{r arima-chosen}
 # Chosen model of each block: lowest BIC among the models whose residuals
 # show no autocorrelation (Ljung-Box p >= 0.05)
-best <- arima_grid %>%
-  filter(lb_p >= 0.05) %>%
-  group_by(block) %>%
-  slice_min(bic, n = 1) %>%
-  ungroup()
-best %>%
-  mutate(across(c(aic, bic, lb_p), ~ round(.x, 3))) %>%
-  as.data.frame()
+ok   <- arima_grid[arima_grid$lb_p >= 0.05, ]
+best <- NULL
+for (b in names(arima_vars)) {
+  g <- ok[ok$block == blocks[[b]], ]
+  best <- rbind(best, g[which.min(g$bic), ])
+}
+best
 
 # Effect of the driver: best model of each block for each driver form, with
 # all dummies (lowest BIC, Ljung-Box p >= 0.05)
-arima_grid %>%
-  filter(lb_p >= 0.05) %>%
-  group_by(block, driver) %>%
-  slice_min(bic, n = 1) %>%
-  arrange(block, bic) %>%
-  mutate(across(c(aic, bic, lb_p), ~ round(.x, 3))) %>%
-  as.data.frame()
+by_form <- NULL
+for (b in names(arima_vars)) {
+  for (form in driver_forms[[b]]) {
+    g <- ok[ok$block == blocks[[b]] & ok$driver == form, ]
+    by_form <- rbind(by_form, g[which.min(g$bic), ])
+  }
+}
+by_form[order(by_form$block, by_form$bic), ]
 
 # Effect of the outlier dummies: the chosen model of each block (same driver
 # form), without and with the outlier dummies, with the normality test of
 # its residuals (Jarque-Bera, H0 = normal)
-outlier_check <- tibble()
+outlier_check <- NULL
 for (version in c("without outlier dummy", "with outlier dummy")) {
   if (version == "with outlier dummy") {
     grid <- arima_grid;            dummies_list <- block_dummies
@@ -454,22 +428,17 @@ for (version in c("without outlier dummy", "with outlier dummy")) {
     grid <- arima_grid_no_outlier; dummies_list <- block_dummies_no_outlier
   }
   for (b in names(arima_vars)) {
-    chosen_form <- filter(best, block == blocks[[b]])$driver
-    row <- grid %>%
-      filter(block == blocks[[b]], driver == chosen_form, lb_p >= 0.05) %>%
-      slice_min(bic, n = 1)
+    chosen_form <- best$driver[best$block == blocks[[b]]]
+    g   <- grid[grid$block == blocks[[b]] & grid$driver == chosen_form & grid$lb_p >= 0.05, ]
+    row <- g[which.min(g$bic), ]
     X   <- make_xreg(sample_2000, dummies_list[[b]], block_driver[[b]], row$driver)
-    fit <- arima_drift(to_ts(sample_2000[[arima_vars[[b]]]]), row$p, row$q, X)
-    outlier_check <- bind_rows(outlier_check,
-                               mutate(row, version = version,
-                                      jb_p = jarque.bera.test(residuals(fit))$p.value))
+    fit <- arima_drift(sample_2000[[arima_vars[[b]]]], row$p, row$q, X)
+    outlier_check <- rbind(outlier_check, data.frame(row, version = version,
+                                                     jb_p = jarque_bera(residuals(fit))[["p"]]))
   }
 }
-outlier_check %>%
-  arrange(block, desc(version)) %>%
-  select(block, version, driver, p, q, bic, lb_p, jb_p) %>%
-  mutate(across(c(bic, lb_p, jb_p), ~ round(.x, 3))) %>%
-  as.data.frame()
+outlier_check[order(outlier_check$block, outlier_check$version, decreasing = c(FALSE, TRUE), method = "radix"),
+              c("block", "version", "driver", "p", "q", "bic", "lb_p", "jb_p")]
 ```
 
 We select the model with the lowest BIC, which penalises additional parameters more than the AIC and therefore favours parsimonious models, among the models whose residuals show no autocorrelation (Ljung-Box p ≥ 0.05). BIC chooses the ARMA orders and the form of the driver together. The chosen models, written in `R/setup.R`, are:
@@ -488,11 +457,11 @@ Their coefficients and residual checks are in `04_model_estimation.qmd`, section
 
 ```{r oil-long-run}
 # Oil block variables (logs x 100), from 2000Q1
-oil <- tibble(date  = sample_2000$date,
-              oil   = sample_2000$sa_oil,     # CPI oil products, seasonally adjusted
-              brent = sample_2000$y_brent,    # Brent, USD per barrel
-              usd   = sample_2000$y_usd,      # CHF per USD
-              trend = 1:nrow(sample_2000))    # linear trend (1, 2, 3, ...)
+oil <- data.frame(date  = sample_2000$date,
+                  oil   = sample_2000$sa_oil,     # CPI oil products, seasonally adjusted
+                  brent = sample_2000$y_brent,    # Brent, USD per barrel
+                  usd   = sample_2000$y_usd,      # CHF per USD
+                  trend = 1:nrow(sample_2000))    # linear trend (1, 2, 3, ...)
 ```
 
 ### Long-run relation (static regression in levels)
@@ -518,12 +487,13 @@ We interpret the trend economically: Swiss fuel prices include per-litre taxes (
 # Critical values are not the usual ADF ones, because the residuals come
 # from an estimated regression. MacKinnon (2010), 3 variables, 5% level:
 # -3.74 (constant), -4.10 (constant + trend).
-eg_const <- ur.df(residuals(lr_const), type = "none", lags = 4, selectlags = "BIC")
-eg_trend <- ur.df(residuals(lr_trend), type = "none", lags = 4, selectlags = "BIC")
-tibble(long_run = c("constant", "constant + trend"),
-       eg_stat  = c(eg_const@teststat[1], eg_trend@teststat[1]),
-       cv_5pct  = c(-3.74, -4.10)) %>%
-  mutate(cointegrated = eg_stat < cv_5pct)
+eg_const <- urca::ur.df(residuals(lr_const), type = "none", lags = 4, selectlags = "BIC")
+eg_trend <- urca::ur.df(residuals(lr_trend), type = "none", lags = 4, selectlags = "BIC")
+eg <- data.frame(long_run = c("constant", "constant + trend"),
+                 eg_stat  = c(eg_const@teststat[1], eg_trend@teststat[1]),
+                 cv_5pct  = c(-3.74, -4.10))
+eg$cointegrated <- eg$eg_stat < eg$cv_5pct
+eg
 ```
 
 With a constant only, the Engle-Granger test does not reject (−3.18 vs −3.74): without the trend there is no stable long-run relation. With a trend, it rejects clearly (−5.87 vs −4.10): oil products, Brent and USD are cointegrated.
@@ -533,15 +503,14 @@ With a constant only, the Engle-Granger test does not reject (−3.18 vs −3.74
 ```{r}
 # The single-equation ECM treats Brent and USD as given. Check: no feedback,
 # past changes in oil product prices do not help predict Brent or USD
-# (Granger causality, 4 lags = one year).
-# H0 = oil products do not Granger-cause the driver.
-oil_diff <- tibble(d_oil   = diff(oil$oil),
-                   d_brent = diff(oil$brent),
-                   d_usd   = diff(oil$usd))
-granger_brent <- grangertest(d_brent ~ d_oil, order = 4, data = oil_diff)
-granger_usd   <- grangertest(d_usd   ~ d_oil, order = 4, data = oil_diff)
-tibble(driver  = c("Brent", "USD"),
-       p_value = round(c(granger_brent$`Pr(>F)`[2], granger_usd$`Pr(>F)`[2]), 3))
+# (Granger causality, 4 lags = one year, granger_test() in
+# R/functions_evaluation.R). H0 = oil products do not Granger-cause the driver.
+d_oil   <- diff(oil$oil)
+d_brent <- diff(oil$brent)
+d_usd   <- diff(oil$usd)
+data.frame(driver  = c("Brent", "USD"),
+           p_value = round(c(granger_test(d_brent, d_oil, 4)[["p"]],
+                             granger_test(d_usd,   d_oil, 4)[["p"]]), 3))
 ```
 
 The single-equation ECM assumes that the drivers do not depend on Swiss oil product prices. The test supports this: past oil product inflation does not Granger-cause Brent (p = 0.33) or USD (p = 0.26).
@@ -564,25 +533,24 @@ Equal elasticities are rejected (t = 3.88 on b_usd − b_brent = 0.18), so we ke
 # d_oil_t = c + alpha * ect_(t-1) + b * d_brent_t + g * d_usd_t
 #           + L lags of d_oil, d_brent and d_usd
 # ect = residual of the long-run relation with trend (deviation from equilibrium)
-ecm_data <- oil %>%
-  mutate(ect_l1  = lag(residuals(lr_trend)),
-         d_oil   = oil   - lag(oil),
-         d_brent = brent - lag(brent),
-         d_usd   = usd   - lag(usd))
+ecm_data <- data.frame(ect_l1  = lag_k(residuals(lr_trend)),
+                       d_oil   = oil$oil   - lag_k(oil$oil),
+                       d_brent = oil$brent - lag_k(oil$brent),
+                       d_usd   = oil$usd   - lag_k(oil$usd))
 for (i in 1:4) {
-  ecm_data[[paste0("d_oil_l",   i)]] <- lag(ecm_data$d_oil,   i)
-  ecm_data[[paste0("d_brent_l", i)]] <- lag(ecm_data$d_brent, i)
-  ecm_data[[paste0("d_usd_l",   i)]] <- lag(ecm_data$d_usd,   i)
+  ecm_data[[paste0("d_oil_l",   i)]] <- lag_k(ecm_data$d_oil,   i)
+  ecm_data[[paste0("d_brent_l", i)]] <- lag_k(ecm_data$d_brent, i)
+  ecm_data[[paste0("d_usd_l",   i)]] <- lag_k(ecm_data$d_usd,   i)
 }
 
 # ECM formula with L lags: ecm_formula() in R/functions_models.R
 # 0 to 4 lags, all on the same sample (lose the first 5 quarters), so that
 # BIC is comparable. Lower BIC = better.
 ecm_sample <- ecm_data[6:nrow(ecm_data), ]
-ecm_lags <- tibble()
+ecm_lags <- NULL
 for (L in 0:4) {
   fit <- lm(ecm_formula(L), data = ecm_sample)
-  ecm_lags <- bind_rows(ecm_lags, tibble(
+  ecm_lags <- rbind(ecm_lags, data.frame(
     lags    = L,
     bic     = BIC(fit),
     alpha   = coef(fit)[["ect_l1"]],
@@ -590,9 +558,7 @@ for (L in 0:4) {
     r2      = summary(fit)$r.squared,
     lb_p    = ljung_box(residuals(fit), 8)[["p"]]))
 }
-ecm_lags %>%
-  mutate(across(where(is.double), ~ round(.x, 3))) %>%
-  as.data.frame()
+round(ecm_lags, 3)
 ```
 
 BIC selects 1 lag (514 vs 523 with no lags), with residuals free of autocorrelation (Ljung-Box p = 0.36), and the adjustment coefficient α is negative and significant for every number of lags. The chosen ECM (one lag of each variable) is estimated, interpreted and checked in `04_model_estimation.qmd`, section 3.

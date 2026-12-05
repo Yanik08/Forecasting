@@ -9,10 +9,6 @@ editor: visual
 ```{r setup}
 # Packages, functions and settings are loaded by 01, which reads the raw data
 source(here::here("scripts", "01_load_data.R"))
-
-# Folder for the cleaned series
-clean_dir <- here("data", "processed")
-dir.create(clean_dir, recursive = TRUE, showWarnings = FALSE)
 ```
 
 In this quarto doc. we will be cleaning each data separately and turning them each into quartlery data.
@@ -35,8 +31,6 @@ tail(hicp_ea)
 tail(policy_rates)
 tail(reference_rate)
 tail(unemployed)
-
-# only "unemploymed" is descending rather than ascending, 
 ```
 
 # CPI index
@@ -44,37 +38,25 @@ tail(unemployed)
 ### Clean
 
 ```{r}
-# BFS publishes “imported products” and “domestic products”, but not imported excl. oil or domestic excl. rents.
-# we need to construct these on our own : imported - petroleum & domestic - rents
-# (assuming all petroleum products count as imported and all rents as domestic)
+# BFS publishes "imported products" and "domestic products", but not imported
+# excl. oil or domestic excl. rents. We construct these ourselves below:
+# imported - petroleum and domestic - rents (all petroleum products count as
+# imported and all rents as domestic).
 
-
-# w have a problem, the cpi weights do not exist for domestic and imported before 2016, we have to decide what we want to do with the cpi, do we start from 2016 ? what is its purpose in our work ?
-
-# Keep the total and the 4 aggregates needed for the blocks, one column each:
-# total (100_100), petroleum products (112_101), housing rental (113_101),
-# domestic products (1819_118), imported products (1819_119).
-cpi_index_clean <- cpi_index %>%
-  filter(code %in% c("100_100", "112_101", "113_101", "1819_118", "1819_119")) %>%
-  mutate(series = recode(code,
-                         "100_100"  = "cpi_total",
-                         "112_101"  = "cpi_oil",
-                         "113_101"  = "cpi_rent",
-                         "1819_118" = "cpi_domestic",
-                         "1819_119" = "cpi_imported")) %>%
-  select(date, series, index) %>%
-  pivot_wider(names_from = series, values_from = index) %>%
-  arrange(date)
+# Keep the total and the 4 aggregates needed for the blocks, one column each
+series_codes <- c("100_100"  = "cpi_total",
+                  "112_101"  = "cpi_oil",
+                  "113_101"  = "cpi_rent",
+                  "1819_118" = "cpi_domestic",
+                  "1819_119" = "cpi_imported")
+keep <- cpi_index[cpi_index$code %in% names(series_codes), ]
+cpi_index_clean <- to_wide(keep$date, series_codes[keep$code], keep$index)
 
 # Check: no missing values, no duplicated or missing months
-cpi_index_clean %>% summarise(from           = min(date),
-                              to             = max(date),
-                              na             = sum(is.na(across(-date))),
-                              duplicates     = sum(duplicated(date)),
-                              missing_months = length(seq(min(date), max(date), by = "month")) - n())
+check_series(cpi_index_clean)
 
 # Save the cleaned series
-write_csv(cpi_index_clean, file.path(clean_dir, "cpi_index_clean.csv"))
+write_data(cpi_index_clean, file.path(processed_dir, "cpi_index_clean.csv"))
 ```
 
 # Rents
@@ -85,15 +67,11 @@ Q FOR PROF: different datasets are parted differently, in the sense that some ha
 
 ```{r}
 # Evidence: share of years in which the rent index changes, by calendar month
-cpi_index %>%
-  filter(code == "113_101") %>%
-  arrange(date) %>%
-  mutate(changed = abs(index / lag(index) - 1) > 1e-9,
-         period  = if_else(year(date) < 1993, "1983-1992", "1993-2026")) %>%
-  filter(!is.na(changed)) %>%
-  group_by(period, month = month(date, label = TRUE)) %>%
-  summarise(share_changed = round(mean(changed), 2), .groups = "drop") %>%
-  pivot_wider(names_from = month, values_from = share_changed)
+rent <- cpi_index[cpi_index$code == "113_101", ]
+rent <- rent[order(rent$date), ]
+changed <- abs(rent$index / lag_k(rent$index) - 1) > 1e-9
+period  <- ifelse(year_of(rent$date) < 1993, "1983-1992", "1993-2026")
+round(tapply(changed, list(period, month.abb[month_of(rent$date)]), mean, na.rm = TRUE), 2)
 ```
 
 # Policy rates
@@ -108,26 +86,21 @@ Note: the midpoint is an approximation of the policy stance when the range was w
 # Swiss policy rate: one series for the whole sample.
 # Jan 2000 - May 2019: midpoint of the SNB target range for 3M CHF Libor (UG0 / OG0)
 # June 2019 onwards:   SNB policy rate (LZ)
-policy_rate_clean <- policy_rates %>%
-  filter(series %in% c("LZ", "UG0", "OG0")) %>%
-  pivot_wider(names_from = series, values_from = rate) %>%
-  arrange(date) %>%
-  mutate(policy_rate = coalesce(LZ, (UG0 + OG0) / 2),   # LZ where it exists, else the midpoint
-         source      = if_else(is.na(LZ), "midpoint UG0/OG0", "LZ")) %>%
-  select(date, policy_rate, source)
+x <- policy_rates[policy_rates$series %in% c("LZ", "UG0", "OG0"), ]
+x <- to_wide(x$date, x$series, x$rate)
+policy_rate_clean <- data.frame(date        = x$date,
+                                policy_rate = ifelse(is.na(x$LZ), (x$UG0 + x$OG0) / 2, x$LZ),
+                                source      = ifelse(is.na(x$LZ), "midpoint UG0/OG0", "LZ"))
 
 # Check: no missing values, no duplicated or missing months
-policy_rate_clean %>% summarise(from           = min(date),
-                             to             = max(date),
-                             na             = sum(is.na(policy_rate)),
-                             duplicates     = sum(duplicated(date)),
-                             missing_months = length(seq(min(date), max(date), by = "month")) - n())
+check_series(policy_rate_clean[, c("date", "policy_rate")])
 
-# Check: one value per month, no gaps, and no jump at the switch (May -> June 2019)
-policy_rate_clean %>% filter(date >= "2019-04-01", date <= "2019-07-01")
+# Check: no jump at the switch (May -> June 2019)
+policy_rate_clean[policy_rate_clean$date >= as.Date("2019-04-01") &
+                  policy_rate_clean$date <= as.Date("2019-07-01"), ]
 
 # Save the cleaned series
-write_csv(policy_rate_clean, file.path(clean_dir, "policy_rate_clean.csv"))
+write_data(policy_rate_clean, file.path(processed_dir, "policy_rate_clean.csv"))
 ```
 
 # Exchange rates
@@ -142,26 +115,16 @@ Note for later: from Sep 2011 to Jan 2015 the SNB kept EUR/CHF at a minimum of 1
 # Exchange rates: one column per currency (CHF per 1 EUR, CHF per 1 USD).
 # EUR is NA before Jan 1999 because the euro did not exist yet: this is not
 # missing data, so the NAs are kept rather than filled.
-fx_clean <- fx %>%
-  pivot_wider(names_from = currency, values_from = chf_per_unit) %>%
-  rename(chf_per_eur = EUR, chf_per_usd = USD) %>%
-  arrange(date)
+x <- to_wide(fx$date, fx$currency, fx$chf_per_unit)
+fx_clean <- data.frame(date = x$date, chf_per_eur = x$EUR, chf_per_usd = x$USD)
 
-# Check: no duplicated or missing months; NAs only in EUR before Jan 1999
-fx_clean %>% summarise(from           = min(date),
-                       to             = max(date),
-                       na_eur         = sum(is.na(chf_per_eur)),
-                       na_usd         = sum(is.na(chf_per_usd)),
-                       first_eur      = min(date[!is.na(chf_per_eur)]),
-                       duplicates     = sum(duplicated(date)),
-                       missing_months = length(seq(min(date), max(date), by = "month")) - n())
-
-# Check: EUR starts in Jan 1999, USD has no gaps
-fx_clean %>% summarise(first_eur = min(date[!is.na(chf_per_eur)]),
-                       na_usd    = sum(is.na(chf_per_usd)))
+# Check: NAs only in EUR before Jan 1999, no duplicated or missing months
+check_series(fx_clean)
+c(na_eur = sum(is.na(fx_clean$chf_per_eur)), na_usd = sum(is.na(fx_clean$chf_per_usd)))
+min(fx_clean$date[!is.na(fx_clean$chf_per_eur)])         # first EUR month
 
 # Save the cleaned series
-write_csv(fx_clean, file.path(clean_dir, "fx_clean.csv"))
+write_data(fx_clean, file.path(processed_dir, "fx_clean.csv"))
 ```
 
 # Brent crude oil price
@@ -171,45 +134,36 @@ write_csv(fx_clean, file.path(clean_dir, "fx_clean.csv"))
 ```{r}
 # Brent crude oil: USD per barrel, monthly average, as loaded.
 # No cleaning needed; we only sort by date and check completeness.
-brent_clean <- brent %>%
-  arrange(date)
+brent_clean <- brent[order(brent$date), ]
 
 # Check: no missing values, no duplicated or missing months
-brent_clean %>% summarise(from        = min(date),
-                          to          = max(date),
-                          na          = sum(is.na(brent_usd)),
-                          duplicates  = sum(duplicated(date)),
-                          missing_months = length(seq(min(date), max(date), by = "month")) - n())
+check_series(brent_clean)
 
 # Save the cleaned series
-write_csv(brent_clean, file.path(clean_dir, "brent_clean.csv"))
+write_data(brent_clean, file.path(processed_dir, "brent_clean.csv"))
 ```
 
 ### Preprocess: conversion to CHF
 
 ```{r}
 # Brent in CHF: Swiss prices respond to the oil price in francs, so we convert
-# USD per barrel into CHF per barrel with the monthly CHF/USD rate (fx_clean).
-# inner_join keeps only months that exist in both series: CHF/USD starts in
+# USD per barrel into CHF per barrel with the monthly CHF/USD rate.
+# merge() keeps only months that exist in both series: CHF/USD starts in
 # Aug 1987, so May-Jul 1987 are dropped (3 months).
-brent_chf <- brent_clean %>%
-  inner_join(fx_clean %>% select(date, chf_per_usd), by = "date") %>%
-  mutate(brent_chf = brent_usd * chf_per_usd) %>%
-  arrange(date)
+brent_chf <- merge(brent_clean, fx_clean[, c("date", "chf_per_usd")], by = "date")
+brent_chf$brent_chf <- brent_chf$brent_usd * brent_chf$chf_per_usd
 
 # Check: first and last months
-brent_chf %>% slice(c(1, n()))
+brent_chf[c(1, nrow(brent_chf)), ]
 
 # Save the preprocessed series
-write_csv(brent_chf, file.path(clean_dir, "brent_chf.csv"))
+write_data(brent_chf, file.path(processed_dir, "brent_chf.csv"))
 ```
 
 ### Turn into quarterly data
 
 ```{r}
-# brent_q <- brent_chf %>%
-  
-  
+# (quarterly data are built below, in "Preprocess: monthly to quarterly")
 ```
 
 # Euro area HICP
@@ -223,24 +177,17 @@ Notes: strong seasonality (January sales: −0.7 % on average, March +1.1 %), so
 ```{r}
 # Euro area HICP: one column per series (index 2025 = 100).
 # TOTAL = all items, TOT_X_NRG = all items excluding energy.
-# TOT_X_NRG is NA before Dec 1999 because Eurostat only publishes it from then:
-# the NAs are kept rather than filled.
-hicp_ea_clean <- hicp_ea %>%
-  pivot_wider(names_from = coicop18, values_from = index) %>%
-  rename(hicp_ea_total = TOTAL, hicp_ea_x_energy = TOT_X_NRG) %>%
-  arrange(date)
+# TOT_X_NRG is NA before Dec 1999 because Eurostat only publishes it from
+# then: the NAs are kept rather than filled.
+x <- to_wide(hicp_ea$date, hicp_ea$coicop18, hicp_ea$index)
+hicp_ea_clean <- data.frame(date = x$date, hicp_ea_total = x$TOTAL, hicp_ea_x_energy = x$TOT_X_NRG)
 
 # Check: no duplicated or missing months; NAs only in TOT_X_NRG before Dec 1999
-hicp_ea_clean %>% summarise(from             = min(date),
-                            to               = max(date),
-                            na_total         = sum(is.na(hicp_ea_total)),
-                            na_x_energy      = sum(is.na(hicp_ea_x_energy)),
-                            first_x_energy   = min(date[!is.na(hicp_ea_x_energy)]),
-                            duplicates       = sum(duplicated(date)),
-                            missing_months   = length(seq(min(date), max(date), by = "month")) - n())
+check_series(hicp_ea_clean)
+min(hicp_ea_clean$date[!is.na(hicp_ea_clean$hicp_ea_x_energy)])
 
 # Save the cleaned series
-write_csv(hicp_ea_clean, file.path(clean_dir, "hicp_ea_clean.csv"))
+write_data(hicp_ea_clean, file.path(processed_dir, "hicp_ea_clean.csv"))
 ```
 
 # Unemployment
@@ -261,21 +208,15 @@ Notes from the BFS metadata:
 # Registered unemployed, Switzerland as a whole: the row where both region and
 # canton are "Total" (the regions and cantons add up to it exactly).
 # The raw file runs from the newest month to the oldest, so we sort by date.
-unemployed_clean <- unemployed %>%
-  filter(region == "Total", canton == "Total") %>%
-  select(date, unemployed, status) %>%
-  arrange(date)
+x <- unemployed[unemployed$region == "Total" & unemployed$canton == "Total", ]
+unemployed_clean <- x[order(x$date), c("date", "unemployed", "status")]
 
-# Check: no missing values, no duplicated or missing months, status always "A" (normal value)
-unemployed_clean %>% summarise(from           = min(date),
-                               to             = max(date),
-                               na             = sum(is.na(unemployed)),
-                               duplicates     = sum(duplicated(date)),
-                               missing_months = length(seq(min(date), max(date), by = "month")) - n(),
-                               status         = paste(unique(status), collapse = ", "))
+# Check: no missing values, no duplicated or missing months, status always "A"
+check_series(unemployed_clean)
+unique(unemployed_clean$status)
 
 # Save the cleaned series
-write_csv(unemployed_clean, file.path(clean_dir, "unemployed_clean.csv"))
+write_data(unemployed_clean, file.path(processed_dir, "unemployed_clean.csv"))
 ```
 
 # GDP
@@ -292,22 +233,16 @@ Notes: GDP is the only quarterly series and the only one already seasonally adju
 # real_q = real GDP, CHF million (chained volumes, prices of 2020)
 # defl_q = GDP deflator (2020 = 100)
 # The sector rows (NOGA codes, B1G, D21, D31) are not used.
-gdp_clean <- gdp %>%
-  filter(code == "B1GQ") %>%
-  select(date, concept, value) %>%
-  pivot_wider(names_from = concept, values_from = value) %>%
-  rename(gdp_nominal = nom_q, gdp_real = real_q, gdp_deflator = defl_q) %>%
-  arrange(date)
+x <- gdp[gdp$code == "B1GQ", ]
+x <- to_wide(x$date, x$concept, x$value)
+gdp_clean <- data.frame(date = x$date, gdp_nominal = x$nom_q, gdp_real = x$real_q,
+                        gdp_deflator = x$defl_q)
 
 # Check: no missing values, no duplicated or missing quarters
-gdp_clean %>% summarise(from             = min(date),
-                        to               = max(date),
-                        na               = sum(is.na(across(-date))),
-                        duplicates       = sum(duplicated(date)),
-                        missing_quarters = length(seq(min(date), max(date), by = "quarter")) - n())
+check_series(gdp_clean, by = "quarter")
 
 # Save the cleaned series
-write_csv(gdp_clean, file.path(clean_dir, "gdp_clean.csv"))
+write_data(gdp_clean, file.path(processed_dir, "gdp_clean.csv"))
 ```
 
 # CPI weights
@@ -324,59 +259,47 @@ Open point (to discuss with the professor): the domestic and imported weights ar
 # Items that make up each block weight, by basket.
 # Before 2015: matched on basket and position number (pos_no), because the
 # older baskets have no codes. From 2015: matched on basket and code.
-block_items <- tribble(
-  ~basket, ~pos_no, ~code,      ~block,
-  1982,    1113,    NA,         "w_rent",
-  1982,    1114,    NA,         "w_oil",        # liquid fuels = heating oil
-  1982,    1400,    NA,         "w_oil",        # petrol
-  1993,    3001,    NA,         "w_rent",
-  1993,    3083,    NA,         "w_oil",        # heating oil
-  1993,    6127,    NA,         "w_oil",        # fuel
-  2000,    4002,    NA,         "w_rent",
-  2000,    4090,    NA,         "w_oil",        # heating oil
-  2000,    7105,    NA,         "w_oil",        # fuel
-  2005,    4002,    NA,         "w_rent",
-  2005,    4090,    NA,         "w_oil",
-  2005,    7105,    NA,         "w_oil",
-  2010,    4002,    NA,         "w_rent",
-  2010,    4090,    NA,         "w_oil",
-  2010,    7105,    NA,         "w_oil",
-  2015,    NA,      "113_101",  "w_rent",
-  2015,    NA,      "112_101",  "w_oil",
-  2015,    NA,      "1819_118", "w_domestic",
-  2015,    NA,      "1819_119", "w_imported",
-  2020,    NA,      "113_101",  "w_rent",
-  2020,    NA,      "112_101",  "w_oil",
-  2020,    NA,      "1819_118", "w_domestic",
-  2020,    NA,      "1819_119", "w_imported",
-  2025,    NA,      "113_101",  "w_rent",
-  2025,    NA,      "112_101",  "w_oil",
-  2025,    NA,      "1819_118", "w_domestic",
-  2025,    NA,      "1819_119", "w_imported")
+block_items <- data.frame(
+  basket = c(1982, 1982, 1982, 1993, 1993, 1993, 2000, 2000, 2000,
+             2005, 2005, 2005, 2010, 2010, 2010),
+  pos_no = c(1113, 1114, 1400, 3001, 3083, 6127, 4002, 4090, 7105,
+             4002, 4090, 7105, 4002, 4090, 7105),
+  block  = c("w_rent", "w_oil", "w_oil",       # 1982: rent, liquid fuels, petrol
+             "w_rent", "w_oil", "w_oil",       # from 1993: rent, heating oil, fuel
+             "w_rent", "w_oil", "w_oil",
+             "w_rent", "w_oil", "w_oil",
+             "w_rent", "w_oil", "w_oil"))
+block_codes <- data.frame(
+  basket = rep(c(2015, 2020, 2025), each = 4),
+  code   = rep(c("113_101", "112_101", "1819_118", "1819_119"), 3),
+  block  = rep(c("w_rent", "w_oil", "w_domestic", "w_imported"), 3))
+
+# Weights of these items (one row per item and year), with their block
+matched <- rbind(merge(cpi_weights, block_items, by = c("basket", "pos_no"))[, c("year", "block", "weight")],
+                 merge(cpi_weights, block_codes, by = c("basket", "code"))[, c("year", "block", "weight")])
 
 # One row per year with the weight of each block (in % of the total CPI)
-cpi_weights_clean <- bind_rows(
-    cpi_weights %>% inner_join(filter(block_items, is.na(code)) %>% select(-code),
-                               by = c("basket", "pos_no")),
-    cpi_weights %>% inner_join(filter(block_items, !is.na(code)) %>% select(-pos_no),
-                               by = c("basket", "code"))) %>%
-  group_by(year, block) %>%
-  summarise(weight = sum(weight), .groups = "drop") %>%
-  pivot_wider(names_from = block, values_from = weight) %>%
-  complete(year = 1982:2026) %>%
-  fill(w_rent, w_oil) %>%              # basket weights stay valid until the next basket
-  select(year, w_rent, w_oil, w_domestic, w_imported)
+cpi_weights_clean <- data.frame(year = 1982:2026)
+for (b in c("w_rent", "w_oil", "w_domestic", "w_imported")) {
+  rows <- matched$block == b
+  total <- tapply(matched$weight[rows], matched$year[rows], sum)   # sum of the items
+  cpi_weights_clean[[b]] <- as.numeric(total[as.character(cpi_weights_clean$year)])
+}
+
+# Basket weights stay valid until the next basket (before 2000 the weights
+# only change with the basket): fill the rent and oil weights forward
+for (b in c("w_rent", "w_oil")) {
+  for (i in 2:nrow(cpi_weights_clean)) {
+    if (is.na(cpi_weights_clean[[b]][i])) cpi_weights_clean[[b]][i] <- cpi_weights_clean[[b]][i - 1]
+  }
+}
 
 # Check: one row per year, 1982-2026; domestic/imported only from 2016
-cpi_weights_clean %>% summarise(from           = min(year),
-                                to             = max(year),
-                                duplicates     = sum(duplicated(year)),
-                                na_rent        = sum(is.na(w_rent)),
-                                na_oil         = sum(is.na(w_oil)),
-                                first_domestic = min(year[!is.na(w_domestic)]))
+c(na_rent = sum(is.na(cpi_weights_clean$w_rent)), na_oil = sum(is.na(cpi_weights_clean$w_oil)),
+  first_domestic = min(cpi_weights_clean$year[!is.na(cpi_weights_clean$w_domestic)]))
 
 # Save the cleaned series
-write_csv(cpi_weights_clean, file.path(clean_dir, "cpi_weights_clean.csv"))
+write_data(cpi_weights_clean, file.path(processed_dir, "cpi_weights_clean.csv"))
 ```
 
 The domestic and imported weights are only in this file from 2016. Before 2016 we recover them from the CPI indices themselves (see below), so no weight is approximated.
@@ -393,59 +316,44 @@ Before 2000 the weights only change with the basket (1982, 1993), so the yearly 
 
 ```{r}
 # December value of headline, domestic and imported = base of the following year
-december <- cpi_index_clean %>%
-  filter(month(date) == 12) %>%
-  transmute(year  = year(date) + 1,
-            dec_t = cpi_total,
-            dec_d = cpi_domestic,
-            dec_i = cpi_imported)
+december <- cpi_index_clean[month_of(cpi_index_clean$date) == 12, ]
 
 # Imported weight of each year, recovered with least squares (no constant)
-# on the 12 months of the year: y = w_imported/100 * x
-w_recovered <- cpi_index_clean %>%
-  mutate(year = year(date)) %>%
-  inner_join(december, by = "year") %>%
-  mutate(y = cpi_total    / dec_t - cpi_domestic / dec_d,
-         x = cpi_imported / dec_i - cpi_domestic / dec_d) %>%
-  group_by(year) %>%
-  summarise(w_imported_rec = 100 * sum(x * y) / sum(x^2))
-
-# Check: where the BFS publishes the weights (2016+), the recovered ones
-# must be the same (differences only from rounding of the published indices)
-cpi_weights_clean %>%
-  inner_join(w_recovered, by = "year") %>%
-  filter(!is.na(w_imported)) %>%
-  summarise(years = n(),
-            max_abs_diff = max(abs(w_imported_rec - w_imported)))
+# on the months of the year:  y = w_imported/100 * x,  with
+#   y = ratio_total - ratio_domestic,  x = ratio_imported - ratio_domestic
+years <- unique(year_of(cpi_index_clean$date))
+years <- years[(years - 1) %in% year_of(december$date)]   # years with a December base
+w_recovered <- data.frame(year = years, w_imported_rec = NA)
+for (i in seq_along(years)) {
+  months <- cpi_index_clean[year_of(cpi_index_clean$date) == years[i], ]
+  dec    <- december[year_of(december$date) == years[i] - 1, ]
+  y <- months$cpi_total    / dec$cpi_total    - months$cpi_domestic / dec$cpi_domestic
+  x <- months$cpi_imported / dec$cpi_imported - months$cpi_domestic / dec$cpi_domestic
+  w_recovered$w_imported_rec[i] <- 100 * sum(x * y) / sum(x^2)
+}
 
 # Published weights where they exist (2016+), recovered ones before;
 # domestic = 100 - imported (the two add up to the total CPI)
-cpi_weights_full <- cpi_weights_clean %>%
-  left_join(w_recovered, by = "year") %>%
-  mutate(source     = case_when(!is.na(w_imported)     ~ "published",
-                                 !is.na(w_imported_rec) ~ "recovered"),
-         w_imported = coalesce(w_imported, w_imported_rec),
-         w_domestic = coalesce(w_domestic, 100 - w_imported)) %>%
-  select(year, w_rent, w_oil, w_domestic, w_imported, source)
+cpi_weights_full <- cpi_weights_clean
+cpi_weights_full$w_imported_rec <- w_recovered$w_imported_rec[match(cpi_weights_full$year, w_recovered$year)]
+cpi_weights_full$source <- ifelse(!is.na(cpi_weights_full$w_imported), "published",
+                           ifelse(!is.na(cpi_weights_full$w_imported_rec), "recovered", NA))
+published <- !is.na(cpi_weights_full$w_imported)
+cpi_weights_full$w_imported[!published] <- cpi_weights_full$w_imported_rec[!published]
+cpi_weights_full$w_domestic[!published] <- 100 - cpi_weights_full$w_imported[!published]
+
+# Check: recovered vs published imported weight, every year the BFS publishes
+# it (differences only from rounding of the published indices)
+cpi_weights_full[published, c("year", "w_imported", "w_imported_rec")]
+max(abs(cpi_weights_full$w_imported_rec - cpi_weights_full$w_imported)[published])
+
+cpi_weights_full <- cpi_weights_full[, c("year", "w_rent", "w_oil", "w_domestic", "w_imported", "source")]
 
 # Check: no missing weights from 1983 (1982 has no previous December)
-cpi_weights_full %>%
-  filter(year >= 1983) %>%
-  summarise(from = min(year), to = max(year),
-            na = sum(is.na(w_domestic) | is.na(w_imported)))
+sum(is.na(cpi_weights_full[cpi_weights_full$year >= 1983, c("w_domestic", "w_imported")]))
 
 # Save the preprocessed weights
-write_csv(cpi_weights_full, file.path(clean_dir, "cpi_weights_full.csv"))
-
-# Check: recovered vs published imported weight, every year the BFS publishes it - checks if our method of recovery is correct
-cpi_weights_clean %>%
-  inner_join(w_recovered, by = "year") %>%
-  filter(!is.na(w_imported)) %>%
-  transmute(year,
-            published = w_imported,
-            recovered = round(w_imported_rec, 3),
-            diff_pp   = round(w_imported_rec - w_imported, 3)) %>%
-  as.data.frame()          # data.frame prints all decimals (a tibble rounds to 3 digits)
+write_data(cpi_weights_full, file.path(processed_dir, "cpi_weights_full.csv"))
 ```
 
 ### Building the two missing blocks
@@ -459,58 +367,53 @@ The BFS publishes "imported" and "domestic", but not "imported excl. oil" or "do
 Assumption: all oil products are imported, all rents are domestic.
 
 ```{r blocks}
-# December value of each index = base of the following year
-dec_index <- cpi_index_clean %>%
-  filter(month(date) == 12) %>%
-  transmute(year         = year(date) + 1,
-            dec_domestic = cpi_domestic,
-            dec_imported = cpi_imported,
-            dec_rent     = cpi_rent,
-            dec_oil      = cpi_oil)
+# Monthly indices from 1983, with the weights of each year and the December
+# values of the previous year (the base)
+m    <- cpi_index_clean[year_of(cpi_index_clean$date) >= 1983, ]
+year <- year_of(m$date)
+w    <- cpi_weights_full[match(year, cpi_weights_full$year), ]
+base <- december[match(year - 1, year_of(december$date)), ]
 
-# Ratio of each index to the previous December, then remove oil from
-# imported and rents from domestic with that year's weights
-cpi_blocks <- cpi_index_clean %>%
-  mutate(year = year(date)) %>%
-  filter(year >= 1983) %>%
-  left_join(cpi_weights_full, by = "year") %>%
-  left_join(dec_index, by = "year") %>%
-  mutate(r_domestic  = cpi_domestic / dec_domestic,
-         r_imported  = cpi_imported / dec_imported,
-         r_rent      = cpi_rent     / dec_rent,
-         r_oil       = cpi_oil      / dec_oil,
-         r_imp_xoil  = (w_imported * r_imported - w_oil  * r_oil)  / (w_imported - w_oil),
-         r_dom_xrent = (w_domestic * r_domestic - w_rent * r_rent) / (w_domestic - w_rent))
+# 1. Ratio of each index to the previous December
+r_domestic <- m$cpi_domestic / base$cpi_domestic
+r_imported <- m$cpi_imported / base$cpi_imported
+r_rent     <- m$cpi_rent     / base$cpi_rent
+r_oil      <- m$cpi_oil      / base$cpi_oil
 
-# Chain the years: the "link" of a year = product of all previous
-# December ratios (so the series is continuous across years)
-links <- cpi_blocks %>%
-  filter(month(date) == 12) %>%
-  select(year, dec_imp = r_imp_xoil, dec_dom = r_dom_xrent) %>%
-  complete(year = 1983:max(cpi_blocks$year)) %>%
-  mutate(link_imp = lag(cumprod(dec_imp), default = 1),
-         link_dom = lag(cumprod(dec_dom), default = 1)) %>%
-  select(year, link_imp, link_dom)
+# 2. Remove oil from imported and rents from domestic with that year's weights
+r_imp_xoil  <- (w$w_imported * r_imported - w$w_oil  * r_oil)  / (w$w_imported - w$w_oil)
+r_dom_xrent <- (w$w_domestic * r_domestic - w$w_rent * r_rent) / (w$w_domestic - w$w_rent)
 
-# Chained index, rebased to Dec 2025 = 100 like the published BFS indices
-cpi_blocks <- cpi_blocks %>%
-  left_join(links, by = "year") %>%
-  mutate(cpi_imp_xoil  = 100 * link_imp * r_imp_xoil,
-         cpi_dom_xrent = 100 * link_dom * r_dom_xrent) %>%
-  mutate(across(c(cpi_imp_xoil, cpi_dom_xrent),
-                ~ 100 * .x / .x[date == as.Date("2025-12-01")])) %>%
-  select(date, cpi_total, cpi_oil, cpi_rent, cpi_imp_xoil, cpi_dom_xrent)
+# 3. Chain the years: the link of a year = product of all previous December
+#    ratios, so that the series is continuous across years
+years    <- min(year):max(year)
+link_imp <- rep(1, length(years))
+link_dom <- rep(1, length(years))
+for (i in 2:length(years)) {
+  dec <- which(year == years[i - 1] & month_of(m$date) == 12)       # December of last year
+  link_imp[i] <- link_imp[i - 1] * r_imp_xoil[dec]
+  link_dom[i] <- link_dom[i - 1] * r_dom_xrent[dec]
+}
+cpi_imp_xoil  <- 100 * link_imp[match(year, years)] * r_imp_xoil
+cpi_dom_xrent <- 100 * link_dom[match(year, years)] * r_dom_xrent
+
+# Rebased to Dec 2025 = 100 like the published BFS indices
+dec_2025 <- m$date == as.Date("2025-12-01")
+cpi_blocks <- data.frame(date          = m$date,
+                         cpi_total     = m$cpi_total,
+                         cpi_oil       = m$cpi_oil,
+                         cpi_rent      = m$cpi_rent,
+                         cpi_imp_xoil  = 100 * cpi_imp_xoil  / cpi_imp_xoil[dec_2025],
+                         cpi_dom_xrent = 100 * cpi_dom_xrent / cpi_dom_xrent[dec_2025])
 
 # Check: complete monthly series, no missing values
-cpi_blocks %>%
-  summarise(from = min(date), to = max(date), months = n(),
-            na = sum(is.na(cpi_imp_xoil) | is.na(cpi_dom_xrent)))
+check_series(cpi_blocks)
 
 # Check: all indices = 100 in Dec 2025
-cpi_blocks %>% filter(date == as.Date("2025-12-01"))
+cpi_blocks[cpi_blocks$date == as.Date("2025-12-01"), ]
 
 # Save the preprocessed series
-write_csv(cpi_blocks, file.path(clean_dir, "cpi_blocks.csv"))
+write_data(cpi_blocks, file.path(processed_dir, "cpi_blocks.csv"))
 ```
 
 ### Preprocess: monthly to quarterly
@@ -519,32 +422,29 @@ All forecast models are quarterly. Quarterly value = average of the 3 months (st
 
 ```{r}
 # Monthly data in one table: the 4 blocks + headline, and the oil drivers.
-# inner_join keeps the months that exist in both (Aug 1987 onwards).
-monthly <- cpi_blocks %>%
-  inner_join(brent_chf, by = "date")
+# merge() keeps the months that exist in both (Aug 1987 onwards).
+monthly <- merge(cpi_blocks, brent_chf, by = "date")
 
-# Quarterly value = average of the 3 months of the quarter.
-# A quarter is kept only if all 3 months are there, so an incomplete
-# last quarter is not averaged over 1 or 2 months.
-quarterly_data <- monthly %>%
-  mutate(quarter = floor_date(date, "quarter")) %>%
-  group_by(quarter) %>%
-  summarise(n_months = n(),
-            across(-date, mean)) %>%
-  filter(n_months == 3) %>%
-  select(date = quarter, everything(), -n_months)
+# Quarterly value = average of the 3 months of the quarter. A quarter is kept
+# only if all 3 months are there, so an incomplete last quarter is not
+# averaged over 1 or 2 months.
+quarter  <- quarter_start(monthly$date)
+quarters <- unique(quarter)
+quarterly_data <- data.frame(date = quarters)
+for (v in names(monthly)[-1]) {
+  for (i in seq_along(quarters)) {
+    in_quarter <- quarter == quarters[i]
+    if (sum(in_quarter) == 3) quarterly_data[i, v] <- mean(monthly[in_quarter, v])
+    else                      quarterly_data[i, v] <- NA
+  }
+}
+quarterly_data <- quarterly_data[!is.na(quarterly_data$cpi_total), ]   # complete quarters
 
 # Check: no missing values, no duplicated or missing quarters
-quarterly_data %>%
-  summarise(from       = min(date),
-            to         = max(date),
-            quarters   = n(),
-            expected   = length(seq(min(date), max(date), by = "quarter")),
-            duplicates = sum(duplicated(date)),
-            na         = sum(is.na(across(everything()))))
+check_series(quarterly_data, by = "quarter")
 
 # Save the preprocessed series
-write_csv(quarterly_data, file.path(clean_dir, "quarterly_data.csv"))
+write_data(quarterly_data, file.path(processed_dir, "quarterly_data.csv"))
 ```
 
 # Reference rate
@@ -561,10 +461,9 @@ Notes:
 
 ```{r}
 # Evidence: the reference rate only moves in steps of 0.25 pp (13 changes since 2008)
-reference_rate %>%
-  mutate(change = reference_rate - lag(reference_rate)) %>%
-  filter(change != 0) %>%
-  select(valid_from, reference_rate, change)
+change <- reference_rate$reference_rate - lag_k(reference_rate$reference_rate)
+data.frame(valid_from = reference_rate$valid_from, reference_rate = reference_rate$reference_rate,
+           change = change)[!is.na(change) & change != 0, ]
 ```
 
 # External drivers of the ARIMA blocks
@@ -588,43 +487,40 @@ We splice the two series: the variable mortgage rate up to 2008Q3, the reference
 # Reference rate: one value per announcement (valid_from). Monthly series =
 # the rate valid on the first day of each month, from October 2008 (first
 # full month after its introduction in September 2008).
-reference_monthly <- tibble(date = seq(as.Date("2008-10-01"), max(variable_mortgage$date),
-                                       by = "month")) %>%
-  mutate(reference_rate = map_dbl(date, \(d)
-           tail(reference_rate$reference_rate[reference_rate$valid_from <= d], 1)))
+months <- seq(as.Date("2008-10-01"), max(variable_mortgage$date), by = "month")
+reference_monthly <- numeric(length(months))
+for (i in seq_along(months)) {
+  valid <- reference_rate$reference_rate[reference_rate$valid_from <= months[i]]
+  reference_monthly[i] <- valid[length(valid)]                 # last announcement
+}
 
-# Quarterly averages of both series (complete quarters only, to_quarterly()
-# in R/functions_data.R)
-variable_q  <- to_quarterly(variable_mortgage, "variable_mortgage_rate")
-reference_q <- to_quarterly(reference_monthly, "reference_rate")
+# Quarterly averages of both series (complete quarters only)
+variable_q  <- to_quarterly(variable_mortgage$date, variable_mortgage$variable_mortgage_rate)
+reference_q <- to_quarterly(months, reference_monthly)
 
 # Spliced mortgage rate: variable rate up to 2008Q3, reference rate from 2008Q4
-mortgage_rate <- variable_q %>%
-  rename(variable_rate = value) %>%
-  left_join(reference_q %>% rename(reference_rate = value), by = "date") %>%
-  mutate(mortgage_rate = if_else(date < as.Date("2008-10-01"), variable_rate, reference_rate))
+mortgage_rate <- data.frame(date           = variable_q$date,
+                            variable_rate  = variable_q$value,
+                            reference_rate = reference_q$value[match(variable_q$date, reference_q$date)])
+mortgage_rate$mortgage_rate <- ifelse(mortgage_rate$date < as.Date("2008-10-01"),
+                                      mortgage_rate$variable_rate, mortgage_rate$reference_rate)
 
 # Check: no gaps, and the two series around the splice
-stopifnot(!anyNA(mortgage_rate$mortgage_rate),
-          all(diff(mortgage_rate$date) %in% 89:92))
-mortgage_rate %>%
-  filter(date >= as.Date("2008-01-01"), date <= as.Date("2009-07-01")) %>%
-  as.data.frame()
+stopifnot(!anyNA(mortgage_rate$mortgage_rate), all(diff(mortgage_rate$date) %in% 89:92))
+mortgage_rate[mortgage_rate$date >= as.Date("2008-01-01") & mortgage_rate$date <= as.Date("2009-07-01"), ]
 range(mortgage_rate$date)
 ```
 
 At the splice the two rates are close (about 3.3–3.5 %), so the spliced series has no artificial jump. The models use the quarterly **change** in the rate, which is not affected by the small level difference.
 
 ```{r plot-mortgage-rate, fig.width = 9, fig.height = 4}
-mortgage_rate %>%
-  filter(date >= as.Date("1995-01-01")) %>%
-  pivot_longer(c(variable_rate, reference_rate, mortgage_rate)) %>%
-  ggplot(aes(date, value, colour = name, linewidth = name == "mortgage_rate")) +
-  geom_line() +
-  geom_vline(xintercept = as.Date("2008-10-01"), linetype = "dotted") +
-  scale_linewidth_manual(values = c(0.5, 1.1), guide = "none") +
-  labs(title = "Mortgage rates, in %", subtitle = "Spliced series (thick): variable rate until 2008Q3, reference rate from 2008Q4",
-       x = NULL, y = NULL, colour = NULL)
+x <- mortgage_rate[mortgage_rate$date >= as.Date("1995-01-01"), ]
+matplot(x$date, x[, c("variable_rate", "reference_rate", "mortgage_rate")], type = "l",
+        lty = 1, lwd = c(1, 1, 2.5), col = c("grey50", "steelblue", "black"),
+        xlab = "", ylab = "", main = "Mortgage rates, in %")
+abline(v = as.Date("2008-10-01"), lty = 3)
+legend("topright", c("variable rate", "reference rate", "spliced series"),
+       col = c("grey50", "steelblue", "black"), lwd = c(1, 1, 2.5), bty = "n")
 ```
 
 After 2008 the variable mortgage rate stays around 2.6–2.8 % while the reference rate falls to 1.25 %: variable mortgages became a niche product and no longer reflect the cost of mortgages, which is why the reference rate is used from 2008Q4.
@@ -636,12 +532,9 @@ Swiss domestic prices follow euro-area inflation with a delay: the euro area is 
 ```{r hicp-ea}
 # Euro-area HICP, all items, monthly (01_load_data.R); quarterly averages of
 # complete quarters, in logs x 100
-hicp_ea_q <- hicp_ea %>%
-  filter(coicop18 == "TOTAL") %>%
-  group_by(date = floor_date(date, "quarter")) %>%
-  summarise(value = mean(index), n_months = n(), .groups = "drop") %>%
-  filter(n_months == 3) %>%
-  transmute(date, hicp_ea = 100 * log(value))
+x <- hicp_ea[hicp_ea$coicop18 == "TOTAL", ]
+hicp_ea_q <- to_quarterly(x$date, x$index)
+hicp_ea_q <- data.frame(date = hicp_ea_q$date, hicp_ea = log100(hicp_ea_q$value))
 range(hicp_ea_q$date)
 ```
 
@@ -653,44 +546,42 @@ Imported consumer goods are mostly bought in the euro area. Their price in Switz
 # Euro-area HICP for goods (GD), monthly, index 2025 = 100, not seasonally
 # adjusted, from 2000 (01_load_data.R, section 11).
 # Quarterly averages of complete quarters, seasonally adjusted with X-13 (logs)
-goods_q <- hicp_ea_goods %>%
-  group_by(date = floor_date(date, "quarter")) %>%
-  summarise(value = mean(index), n_months = n(), .groups = "drop") %>%
-  filter(n_months == 3)
-goods_x13 <- seasonal::seas(ts(goods_q$value, start = c(year(goods_q$date[1]), quarter(goods_q$date[1])),
+goods_q   <- to_quarterly(hicp_ea_goods$date, hicp_ea_goods$index)
+goods_x13 <- seasonal::seas(ts(goods_q$value, start = c(year_of(goods_q$date[1]), quarter_of(goods_q$date[1])),
                                frequency = 4), transform.function = "log")
-goods_sa <- tibble(date = goods_q$date, goods_sa = 100 * log(as.numeric(seasonal::final(goods_x13))))
+goods_sa  <- data.frame(date = goods_q$date, goods_sa = log100(as.numeric(seasonal::final(goods_x13))))
 
 # The goods index starts in 2000Q1, but the models use the lagged level, so
 # 2000Q1 needs a value for 1999Q4. We backcast that single quarter with the
 # change of the all-items HICP between 1999Q4 and 2000Q1.
 backcast <- hicp_ea_q$hicp_ea[hicp_ea_q$date == as.Date("2000-01-01")] -
             hicp_ea_q$hicp_ea[hicp_ea_q$date == as.Date("1999-10-01")]
-goods_sa <- bind_rows(tibble(date = as.Date("1999-10-01"), goods_sa = goods_sa$goods_sa[1] - backcast),
-                      goods_sa)
+goods_sa <- rbind(data.frame(date = as.Date("1999-10-01"), goods_sa = goods_sa$goods_sa[1] - backcast),
+                  goods_sa)
 
 # CHF per EUR, quarterly average (logs x 100)
-eurchf_q <- fx %>%
-  filter(currency == "EUR") %>%
-  group_by(date = floor_date(date, "quarter")) %>%
-  summarise(eurchf = 100 * log(mean(chf_per_unit)), n_months = n(), .groups = "drop") %>%
-  filter(n_months == 3)
+x <- fx[fx$currency == "EUR", ]
+eurchf_q <- to_quarterly(x$date, x$chf_per_unit)
 
 # Goods prices in CHF = goods prices in EUR x CHF per EUR (sum of the logs)
-ea_goods_chf <- goods_sa %>%
-  inner_join(eurchf_q, by = "date") %>%
-  transmute(date, ea_goods_chf = goods_sa + eurchf)
+ea_goods_chf <- merge(goods_sa, eurchf_q, by = "date")
+ea_goods_chf <- data.frame(date = ea_goods_chf$date,
+                           ea_goods_chf = ea_goods_chf$goods_sa + log100(ea_goods_chf$value))
 range(ea_goods_chf$date)
 ```
 
 ```{r plot-ea, fig.width = 9, fig.height = 4}
-bind_rows(hicp_ea_q %>% transmute(date, series = "Euro-area HICP (EUR)", yoy = hicp_ea - lag(hicp_ea, 4)),
-          ea_goods_chf %>% transmute(date, series = "Euro-area goods prices in CHF", yoy = ea_goods_chf - lag(ea_goods_chf, 4))) %>%
-  filter(date >= as.Date("2000-01-01")) %>%
-  ggplot(aes(date, yoy, colour = series)) +
-  geom_hline(yintercept = 0, colour = "grey50") +
-  geom_line() +
-  labs(title = "Euro-area drivers, year-on-year change in %", x = NULL, y = NULL, colour = NULL)
+# Year-on-year change of the two euro-area drivers
+yoy_hicp  <- hicp_ea_q$hicp_ea - lag_k(hicp_ea_q$hicp_ea, 4)
+yoy_goods <- ea_goods_chf$ea_goods_chf - lag_k(ea_goods_chf$ea_goods_chf, 4)
+from <- as.Date("2000-01-01")
+plot(hicp_ea_q$date[hicp_ea_q$date >= from], yoy_hicp[hicp_ea_q$date >= from], type = "l",
+     ylim = range(yoy_goods, na.rm = TRUE), xlab = "", ylab = "",
+     main = "Euro-area drivers, year-on-year change in %")
+lines(ea_goods_chf$date, yoy_goods, col = "steelblue")
+abline(h = 0, col = "grey50")
+legend("topleft", c("Euro-area HICP (EUR)", "Euro-area goods prices in CHF"),
+       col = c("black", "steelblue"), lty = 1, bty = "n")
 ```
 
 The goods index starts in 2000Q1; its 1999Q4 value is backcast with the all-items HICP (one quarter only), so that the first quarter of the estimation sample has its lag.
@@ -700,12 +591,10 @@ In francs, euro-area goods prices fell during the strong-franc years (2011–201
 ## Save
 
 ```{r save}
-drivers <- mortgage_rate %>%
-  select(date, mortgage_rate) %>%
-  full_join(hicp_ea_q, by = "date") %>%
-  full_join(ea_goods_chf, by = "date") %>%
-  arrange(date)
+drivers <- merge(mortgage_rate[, c("date", "mortgage_rate")], hicp_ea_q, by = "date", all = TRUE)
+drivers <- merge(drivers, ea_goods_chf, by = "date", all = TRUE)
+drivers <- drivers[order(drivers$date), ]
 
-write_csv(drivers, file.path(clean_dir, "drivers.csv"))
+write_data(drivers, file.path(processed_dir, "drivers.csv"))
 tail(drivers)
 ```

@@ -17,18 +17,15 @@ The steps are:
 3.  **Oil price scenario**: headline inflation if Brent rises permanently.
 4.  **Fan chart**: point forecast, bands and scenario in one figure.
 
-All functions used here (`forecast_point()`, `arima_paths()`, `ecm_paths()`, `aggregate_headline()`, ...) are in `R/functions_forecast.R`.
+All functions used here (`forecast_point()`, `arima_forecast()`, `ecm_forecast()`, `aggregate_headline()`, ...) are in `R/functions_forecast.R`.
 
 ```{r}
 # Packages, functions and settings (models, samples, horizon)
 source(here::here("R", "setup.R"))
-dir.create(here("output"),  showWarnings = FALSE)
-dir.create(here("figures"), showWarnings = FALSE)
 
 # Quarterly data from 2000Q1, with logs x 100 and the block weights
 q <- load_quarterly(start_estimation)
 H <- fcst_horizon
-n <- nrow(q)
 
 # CPI weights of the last observed year (2026), in % of the basket. They are
 # held fixed over the horizon (random walk on the weights).
@@ -53,19 +50,17 @@ The forecast starts after 2026Q3. Domestic goods excl. rents make up 59 % of the
 point    <- forecast_point(q, H, arima_specs)
 fc_dates <- point$dates
 
-# y-y inflation of each block (yoy_forecast() in R/functions_forecast.R: forecast log
-# level minus the level four quarters earlier, observed or forecast)
-forecast_blocks <- tibble(date = fc_dates)
+# y-y inflation of each block (forecast log level minus the level four
+# quarters earlier, observed or forecast)
+forecast_blocks <- data.frame(date = fc_dates)
 for (b in block_names) {
   forecast_blocks[[b]] <- yoy_forecast(q[[paste0("y_", b)]], point$blocks[[b]])
 }
 forecast_blocks$headline <- point$headline
 
-forecast_blocks %>%
-  mutate(across(-date, ~ round(.x, 2))) %>%
-  as.data.frame()
+data.frame(date = forecast_blocks$date, round(forecast_blocks[, -1], 2))
 
-write_csv(forecast_blocks, here("output", "forecast_blocks.csv"))
+write_data(forecast_blocks, file.path(output_dir, "forecast_blocks.csv"))
 ```
 
 Headline inflation is forecast at 0.92 % in 2026Q4 and 0.93 % in 2027Q1, then falls to about 0.7 % in mid-2027 and settles around 0.65–0.75 % from 2028 on. All values stay within the SNB price-stability range of 0–2 %.
@@ -82,36 +77,35 @@ With a weight of 59 %, domestic goods drive most of the long-run level of headli
 # 2. Density forecast
 
 ```{r}
-# Out-of-sample density forecast. Headline
-# inflation at horizon h is normal around our point forecast, with the
-# variance of our past out-of-sample forecast errors at that horizon:
+# Out-of-sample density forecast. Headline inflation at horizon h is normal
+# around our point forecast, with the variance of our past out-of-sample
+# forecast errors at that horizon:
 #   pi_{T+h} ~ N(point_h, sd_h^2),  sd_h^2 = 1/P * sum (e_{t+h|t} - mean(e_h))^2
 # The errors come from the recursive evaluation in 05 (origins 2012Q4 to
-# 2026Q2), saved as var_error in output/eval_absolute.csv. Because they are
-# the errors we really made, they include every source of uncertainty:
-# shocks, estimated parameters, the seasonal adjustment and model mistakes.
-evaluation <- read_csv(here("output", "eval_absolute.csv"), show_col_types = FALSE)
+# 2026Q2), saved as var_error in eval_absolute.csv. Because they are the
+# errors we really made, they include every source of uncertainty: shocks,
+# estimated parameters, the seasonal adjustment and model mistakes.
+evaluation <- read_data(file.path(output_dir, "eval_absolute.csv"))
 sd_h <- sqrt(evaluation$var_error)          # one standard deviation per horizon
 
 # Bands: 68% = point +/- 1 sd, 90% = point +/- 1.645 sd; the median is the
 # point forecast (the normal density is symmetric)
-density <- tibble(date  = fc_dates,
-                  point = point$headline,
-                  sd    = sd_h,
-                  q5    = point - 1.645 * sd,
-                  q16   = point - sd,
-                  q50   = point,
-                  q84   = point + sd,
-                  q95   = point + 1.645 * sd)
+point_h <- point$headline
+density <- data.frame(date  = fc_dates,
+                      point = point_h,
+                      sd    = sd_h,
+                      q5    = point_h - 1.645 * sd_h,
+                      q16   = point_h - sd_h,
+                      q50   = point_h,
+                      q84   = point_h + sd_h,
+                      q95   = point_h + 1.645 * sd_h)
 
 # Probability that inflation stays within the SNB range (0-2 %), and that it
 # is negative, from the normal distribution function pnorm()
-density$prob_0_2      <- pnorm(2, density$point, density$sd) - pnorm(0, density$point, density$sd)
-density$prob_negative <- pnorm(0, density$point, density$sd)
+density$prob_0_2      <- pnorm(2, point_h, sd_h) - pnorm(0, point_h, sd_h)
+density$prob_negative <- pnorm(0, point_h, sd_h)
 
-density %>%
-  mutate(across(-date, ~ round(.x, 2))) %>%
-  as.data.frame()
+data.frame(date = density$date, round(density[, -1], 2))
 ```
 
 The uncertainty grows over the first year and is then roughly stable, as the standard deviation of our past errors (about 0.3 pp one quarter ahead, 1.0–1.2 pp from one year on). One quarter ahead, the 90 % band is 0.4–1.4 %; from 2028 on it is about −1.2 % to 2.6 %, and the 68 % band about −0.5 % to 1.9 %. The probability that inflation stays within the SNB range of 0–2 % falls from 100 % in 2026Q4 to about 60 % from 2028 on; the probability of negative inflation is about 25–28 % from mid-2027.
@@ -125,24 +119,21 @@ These bands assume that future errors are normal and as large as our errors over
 # and the other blocks as in the baseline. Point forecast only.
 ecm <- point$fits$ecm                  # oil ECM and X-13 results of the point forecast
 adj <- point$fits$adj
-brent_shock <- random_walk(q$y_brent, H) +
-  ifelse(fc_dates >= oil_shock_date, log100(1 + oil_shock_size / 100), 0)
+shock <- ifelse(fc_dates >= oil_shock_date, log100(1 + oil_shock_size / 100), 0)
+brent_shock <- random_walk(q$y_brent, H) + shock
 
 shock_y     <- point$blocks
-shock_y$oil <- ecm_paths(ecm, H, brent_shock, random_walk(q$y_usd, H)) + adj$oil$sf_fc
-shock_pi    <- drop(aggregate_headline(q, fc_dates, shock_y, w))
+shock_y$oil <- ecm_forecast(ecm, H, brent_shock, random_walk(q$y_usd, H)) + adj$oil$sf_fc
+shock_pi    <- aggregate_headline(q, fc_dates, shock_y, w)
 
 # Summary table: point forecast, quantiles and scenario
-forecast_headline <- density %>%
-  select(date, point, q5, q16, q50, q84, q95) %>%
-  mutate(oil_shock = shock_pi, shock_effect_pp = oil_shock - point)
+forecast_headline <- density[, c("date", "point", "q5", "q16", "q50", "q84", "q95")]
+forecast_headline$oil_shock       <- shock_pi
+forecast_headline$shock_effect_pp <- shock_pi - forecast_headline$point
 
-forecast_headline %>%
-  select(date, point, oil_shock, shock_effect_pp) %>%
-  mutate(across(-date, ~ round(.x, 2))) %>%
-  as.data.frame()
+data.frame(date = fc_dates, round(forecast_headline[, c("point", "oil_shock", "shock_effect_pp")], 2))
 
-write_csv(forecast_headline, here("output", "forecast_headline.csv"))
+write_data(forecast_headline, file.path(output_dir, "forecast_headline.csv"))
 ```
 
 A permanent 50 % rise in Brent from 2027Q1 raises headline inflation by up to 0.4 percentage points during 2027. The effect is temporary: the price level of oil products stays higher, but after four quarters the y-o-y comparison is made with an already higher level, so inflation returns to the baseline in 2028. With a weight of only 2 %, oil products have a limited effect on headline inflation, even for a large shock.
@@ -152,13 +143,12 @@ A permanent 50 % rise in Brent from 2027Q1 raises headline inflation by up to 0.
 ```{r}
 # Observed headline inflation since 2018, and the forecast; the bands start
 # at the last observation so the chart has no gap
-history <- q %>% filter(date >= as.Date("2018-01-01")) %>% select(date, pi_cpi)
-last    <- tail(history, 1)
-fan <- forecast_headline %>%
-  bind_rows(tibble(date = last$date, point = last$pi_cpi, q5 = last$pi_cpi,
-                   q16 = last$pi_cpi, q50 = last$pi_cpi, q84 = last$pi_cpi,
-                   q95 = last$pi_cpi, oil_shock = last$pi_cpi)) %>%
-  arrange(date)
+history <- q[q$date >= as.Date("2018-01-01"), c("date", "pi_cpi")]
+last    <- history[nrow(history), ]
+start   <- data.frame(date = last$date, point = last$pi_cpi, q5 = last$pi_cpi,
+                      q16 = last$pi_cpi, q50 = last$pi_cpi, q84 = last$pi_cpi,
+                      q95 = last$pi_cpi, oil_shock = last$pi_cpi, shock_effect_pp = 0)
+fan <- rbind(start, forecast_headline)
 
 fan_chart <- ggplot(fan, aes(date)) +
   annotate("rect", xmin = min(history$date), xmax = max(fan$date),
@@ -166,19 +156,18 @@ fan_chart <- ggplot(fan, aes(date)) +
   geom_ribbon(aes(ymin = q5, ymax = q95), fill = "#2b6cb0", alpha = 0.18) +   # 90%
   geom_ribbon(aes(ymin = q16, ymax = q84), fill = "#2b6cb0", alpha = 0.30) +  # 68%
   geom_line(aes(y = point), colour = "#2b6cb0", linewidth = 1) +
-  geom_line(aes(y = oil_shock), colour = "#c05621", linewidth = 0.8,
-            linetype = "dashed") +
+  geom_line(aes(y = oil_shock), colour = "#c05621", linewidth = 0.8, linetype = "dashed") +
   geom_line(data = history, aes(date, pi_cpi), colour = "black", linewidth = 0.9) +
   labs(title = "Swiss CPI inflation forecast, 2026Q4-2029Q3",
        subtitle = paste0("Blue: point forecast with 68% and 90% bands. Orange dashed: Brent +",
                          oil_shock_size, "% from ", format(oil_shock_date, "%Y"), "Q",
-                         lubridate::quarter(oil_shock_date), ". Grey area: SNB range 0-2%."),
+                         quarter_of(oil_shock_date), ". Grey area: SNB range 0-2%."),
        x = NULL, y = "Year-on-year inflation, %",
        caption = "Source: BFS, EIA, Eurostat, SNB; own calculations.") +
   theme_minimal(base_size = 11)
 
 fan_chart
-ggsave(here("figures", "fan_chart_headline.png"), fan_chart,
+ggsave(file.path(figures_dir, "fan_chart_headline.png"), fan_chart,
        width = 9, height = 5, dpi = 300, bg = "white")
 ```
 

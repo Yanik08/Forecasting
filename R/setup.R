@@ -1,38 +1,42 @@
 # setup.R --------------------------------------------------------------------
 # Packages, functions and settings of the project, in one place. Every script
-# (01-06) starts with source(here::here("R", "setup.R")), so each one can be
-# run or rendered on its own; main.R runs them all in order.
+# (01-06) starts with source(here::here("R", "setup.R")), so each one
+# can be run on its own; main.R runs them all in order.
 # Change the settings here and nowhere else.
 
 
 # Packages -------------------------------------------------------------------
-# Stop with a clear message if a package is missing (install them once with
-# the install.packages() line in the README)
-packages <- c("here", "tidyverse", "readxl", "urca", "tseries", "lmtest",
-              "seasonal", "curl", "jsonlite", "knitr")
-missing  <- packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]
-if (length(missing) > 0) {
-  stop("Please install the missing packages: ", paste(missing, collapse = ", "))
+# Base R does the computations. Packages are used only where writing the
+# code ourselves would be long and is not what the course is about:
+#   here      paths relative to the project folder
+#   readxl    Excel raw files (01)
+#   curl      downloads (01), jsonlite: BFS download API (01)
+#   seasonal  X-13ARIMA-SEATS
+#   urca      unit-root tests (ADF, KPSS) and their critical values (03)
+#   ggplot2   the figures of the report (05, 06)
+#   knitr     main.R extracts the R code of the notebooks
+packages <- c("here", "readxl", "curl", "jsonlite", "seasonal", "urca", "ggplot2", "knitr")
+for (p in packages) {
+  if (!requireNamespace(p, quietly = TRUE)) stop("Please install the package ", p)
 }
-
-library(here)       # paths relative to the project folder
-library(tidyverse)  # data handling (dplyr, tidyr, readr, ...) and ggplot2
-library(readxl)     # Excel raw files (01)
-library(urca)       # unit-root tests and Engle-Granger cointegration test (03)
-library(tseries)    # jarque.bera.test() (03, 04)
-library(lmtest)     # grangertest() (03)
-# Called with :: where they are used: seasonal (X-13), curl and jsonlite
-# (downloads in 01), knitr (main.R runs the notebooks with knitr::purl()).
-
+library(here)
+library(ggplot2)
 here::i_am("R/setup.R")
 
 
 # Functions ------------------------------------------------------------------
-source(here("R", "functions_data.R"))        # download, cleaning, load_quarterly()
+source(here("R", "functions_data.R"))        # download, reading, load_quarterly()
 source(here("R", "functions_seasonal.R"))    # seasonality test, X-13
 source(here("R", "functions_models.R"))      # model selection, ARIMA, oil ECM
 source(here("R", "functions_forecast.R"))    # point forecasts, aggregation
-source(here("R", "functions_evaluation.R"))  # Ljung-Box, Newey-West, MZ, DM, efficiency
+source(here("R", "functions_evaluation.R"))  # Ljung-Box, Jarque-Bera, Newey-West, DM
+
+
+# Folders ----------------------------------------------------------------------
+processed_dir <- here("data", "processed")  # cleaned data (02), used by 03-06
+output_dir    <- here("output")           # tables of results (04-06)
+figures_dir   <- here("figures")          # charts (05, 06)
+for (d in c(processed_dir, output_dir, figures_dir)) dir.create(d, recursive = TRUE, showWarnings = FALSE)
 
 
 # Settings -------------------------------------------------------------------
@@ -51,22 +55,18 @@ fcst_horizon     <- 12                     # quarters: 2026Q4-2029Q3
 
 # Model of each block --------------------------------------------------------
 # ARIMA(p,1,q) with drift, on 100 * log(index) seasonally adjusted with X-13.
-# Orders and drivers selected by BIC in scripts/03_descriptive_analysis.qmd,
-# section 5.
+# Orders and drivers selected by BIC in 03, section 5.
 #
 # dummies: each is c(from, to). It shifts quarterly growth during that
-#   period only and is zero in the forecast (see fit_arima() in
-#   R/functions_models.R).
+#   period only and is zero in the forecast (see fit_arima()).
 #   - strong_franc: the strong-franc period 2009Q1-2016Q4 (imported goods);
 #   - outlier_...:  one quarter (from = to) where X-13 detects a level shift.
-#     Without these, normality of the residuals is rejected.
 #
-# driver: an external variable (data/processed/drivers.csv, built in 02), lagged:
+# driver: an external variable (drivers.csv, built in 02), lagged:
 #   driver_lags = L: its changes lagged 1 to L quarters, one coefficient each;
 #   driver_sum  = K: its change over the previous K quarters, one coefficient.
 #   driver_path: its path in the forecast. "level" (default) = held at its
-#   last value; "mean" = grows at its average quarterly change since 2000
-#   (used for price indices: holding them would mean zero foreign inflation).
+#   last value; "mean" = grows at its average quarterly change since 2000.
 arima_specs <- list(
   rent      = list(order   = c(3, 1, 0),
                    dummies = list(outlier_2000q4 = c(from = "2000-10-01", to = "2000-10-01")),

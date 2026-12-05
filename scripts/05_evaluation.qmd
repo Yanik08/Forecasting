@@ -22,8 +22,6 @@ All functions used here (`forecast_point()`, `wald_hac()`, `dm_test()`, ...) are
 ```{r setup}
 # Packages, functions and settings (models, samples, horizon)
 source(here::here("R", "setup.R"))
-dir.create(here("output"),  showWarnings = FALSE)
-dir.create(here("figures"), showWarnings = FALSE)
 
 # Quarterly data from 2000Q1, with logs x 100 and headline y-y inflation
 q <- load_quarterly(start_estimation)
@@ -51,35 +49,30 @@ We use 55 forecast origins, from 2012Q4 to 2026Q2. The number of evaluated forec
 # Benchmarks, computed at every origin as well:
 #   arima: the same approach applied directly to headline CPI (X-13
 #          adjustment, ARIMA(0,1,1) from R/setup.R, seasonal component added
-#          back), i.e. without disaggregation. Shows whether forecasting the
-#          four blocks separately adds value.
+#          back), i.e. without disaggregation.
 #   ar1:   AR(1) on quarterly headline inflation, i.e. ARIMA(1,1,0) with
 #          drift on adjusted headline CPI, seasonal component added back.
-#          The standard simple benchmark for inflation forecasts.
 #   rw:    y-y inflation stays at its last observed value (random walk).
-#   mean:  sample mean of y-y inflation up to the origin (white-noise
-#          benchmark). 1 - MSFE ratio against it is the
-#          predictive R-squared.
-recursive <- tibble()
+#   mean:  sample mean of y-y inflation up to the origin.
+recursive <- NULL
 for (t in origins) {
   hist <- q[1:t, ]                                   # data available at the origin
   fc   <- forecast_point(hist, H, arima_specs)       # our bottom-up model
 
   # Headline benchmarks: X-13 on headline CPI, model on the adjusted series,
-  # seasonal component added back, then y-y inflation (yoy_forecast() in
-  # R/functions_forecast.R)
-  adj <- x13_adjust(hist$cpi_total, min(hist$date), H)
-  arima_fc <- arima_paths(fit_arima(adj$sa, arima_specs$headline), adj$sa, H) + adj$sf_fc
-  ar1_fc   <- arima_paths(fit_arima(adj$sa, arima_specs$headline_ar1), adj$sa, H) + adj$sf_fc
+  # seasonal component added back, then y-y inflation
+  adj      <- x13_adjust(hist$cpi_total, min(hist$date), H)
+  arima_fc <- arima_forecast(fit_arima(adj$sa, arima_specs$headline), adj$sa, H) + adj$sf_fc
+  ar1_fc   <- arima_forecast(fit_arima(adj$sa, arima_specs$headline_ar1), adj$sa, H) + adj$sf_fc
 
-  rows <- tibble(origin = q$date[t], h = 1:H, target = fc$dates,
-                 model = fc$headline,
-                 arima = yoy_forecast(hist$y_cpi, arima_fc),
-                 ar1   = yoy_forecast(hist$y_cpi, ar1_fc),
-                 rw    = hist$pi_cpi[t],
-                 mean  = mean(hist$pi_cpi, na.rm = TRUE),
-                 pi_origin = hist$pi_cpi[t],
-                 brent_yy_origin = hist$y_brent[t] - hist$y_brent[t - 4])
+  rows <- data.frame(origin = q$date[t], h = 1:H, target = fc$dates,
+                     model = fc$headline,
+                     arima = yoy_forecast(hist$y_cpi, arima_fc),
+                     ar1   = yoy_forecast(hist$y_cpi, ar1_fc),
+                     rw    = hist$pi_cpi[t],
+                     mean  = mean(hist$pi_cpi, na.rm = TRUE),
+                     pi_origin       = hist$pi_cpi[t],
+                     brent_yy_origin = hist$y_brent[t] - hist$y_brent[t - 4])
 
   # Forecast y-y inflation of each block, and the weights at the origin
   for (b in block_names) {
@@ -88,27 +81,26 @@ for (t in origins) {
   w_t <- latest_weights(hist)
   for (b in block_names) rows[[paste0("w_", b)]] <- w_t[[b]]
 
-  recursive <- bind_rows(recursive, rows)
+  recursive <- rbind(recursive, rows)
 }
 
 # Add the outcome (observed headline y-y inflation at the target date)
-recursive <- recursive %>%
-  left_join(q %>% select(target = date, actual = pi_cpi), by = "target")
-write_csv(recursive, here("output", "eval_forecasts.csv"))
+recursive$actual <- q$pi_cpi[match(recursive$target, q$date)]
+write_data(recursive, file.path(output_dir, "eval_forecasts.csv"))
 
 # Forecasts with an observed outcome, and their errors (e = actual - forecast)
-evaluated <- recursive %>% filter(!is.na(actual)) %>% mutate(error = actual - model)
+evaluated <- recursive[!is.na(recursive$actual), ]
+evaluated$error <- evaluated$actual - evaluated$model
 
 # Last forecast error known at the origin, for the strong-efficiency test:
 # the error of the h-step forecast made h quarters earlier, whose target is
-# the origin itself (so its outcome is observed at the origin). Missing for
-# the first h origins.
-evaluated <- evaluated %>%
-  mutate(origin_prev = origin %m-% months(3 * h)) %>%
-  left_join(evaluated %>% select(origin_prev = origin, h, error_lag = error),
-            by = c("origin_prev", "h")) %>%
-  select(-origin_prev)
-count(evaluated, h) %>% as.data.frame()
+# the origin itself. Missing for the first h origins.
+evaluated$error_lag <- NA
+for (i in 1:nrow(evaluated)) {
+  earlier <- which(evaluated$target == evaluated$origin[i] & evaluated$h == evaluated$h[i])
+  if (length(earlier) == 1) evaluated$error_lag[i] <- evaluated$error[earlier]
+}
+table(evaluated$h)                                  # number of forecasts per horizon
 ```
 
 # 2. Spaghetti chart
@@ -117,19 +109,23 @@ count(evaluated, h) %>% as.data.frame()
 # Each thin line is the 12-quarter forecast made at one origin, starting from
 # the inflation rate observed at that origin. The thick line is the outcome.
 # Two panels: the AR(1) benchmark (left) and our bottom-up model (right).
-start <- recursive %>% distinct(origin, value = pi_origin) %>% mutate(target = origin)
-paths <- bind_rows(
-  recursive %>% select(origin, target, value = ar1) %>% mutate(panel = "AR(1) benchmark"),
-  start %>% mutate(panel = "AR(1) benchmark"),
-  recursive %>% select(origin, target, value = model) %>% mutate(panel = "Bottom-up model"),
-  start %>% mutate(panel = "Bottom-up model"))
+start <- unique(recursive[, c("origin", "pi_origin")])
+paths <- NULL
+for (panel in c("AR(1) benchmark", "Bottom-up model")) {
+  column <- if (panel == "AR(1) benchmark") "ar1" else "model"
+  paths <- rbind(paths,
+                 data.frame(origin = recursive$origin, target = recursive$target,
+                            value = recursive[[column]], panel = panel),
+                 data.frame(origin = start$origin, target = start$origin,
+                            value = start$pi_origin, panel = panel))
+}
+outcome <- q[q$date >= seq(first_origin, by = "-1 year", length.out = 2)[2], ]
 
 spaghetti <- ggplot() +
   geom_hline(yintercept = c(0, 2), linetype = "dotted", colour = "grey50") +
   geom_line(data = paths, aes(target, value, group = origin),
             colour = "#2b6cb0", alpha = 0.35, linewidth = 0.4) +
-  geom_line(data = filter(q, date >= first_origin - years(1)),
-            aes(date, pi_cpi), colour = "black", linewidth = 0.9) +
+  geom_line(data = outcome, aes(date, pi_cpi), colour = "black", linewidth = 0.9) +
   facet_wrap(~ panel) +
   labs(title = "Swiss CPI inflation: recursive forecasts, AR(1) benchmark and bottom-up model",
        subtitle = paste0("One line per origin, ", format(min(recursive$origin), "%Y"),
@@ -140,7 +136,7 @@ spaghetti <- ggplot() +
   theme_minimal(base_size = 11)
 
 spaghetti
-ggsave(here("figures", "spaghetti_headline.png"), spaghetti,
+ggsave(file.path(figures_dir, "spaghetti_headline.png"), spaghetti,
        width = 12, height = 5, dpi = 300, bg = "white")
 ```
 
@@ -154,20 +150,15 @@ The forecasts follow the outcome closely over the first quarters and then conver
 # tests use Newey-West (HAC) standard errors with h-1 lags (newey_west() and
 # wald_hac() in R/functions_evaluation.R).
 #   Mincer-Zarnowitz: actual = a + b * forecast;  H0: a = 0, b = 1.
-#     Joint test of unbiasedness and efficiency.
 #   Unbiasedness: error = tau;  H0: tau = 0.
 #   Strong efficiency: error = beta' Omega_t, with Omega_t = constant, the
 #     forecast itself, the last observed headline inflation, the y-y change
 #     in Brent and the last forecast error known at the origin;  H0: beta = 0.
-#     Omega_t contains everything in the weak-efficiency information set
-#     (past errors), so strong efficiency implies weak efficiency.
 #   Weak efficiency: h-step errors are at most MA(h-1). We fit an MA(h-1)
 #     to the errors and test that its residuals are white noise (Ljung-Box,
 #     4 lags); for h = 1 this is a Ljung-Box test on the errors themselves.
-# Each test gives a statistic (Wald chi-squared; t for unbiasedness, with
-# the sign of the mean error; Ljung-Box Q for weak efficiency) and its
-# p-value. Small p-value = reject.
-absolute     <- tibble()
+# Small p-value = reject.
+absolute <- NULL
 for (h in 1:H) {
   d <- evaluated[evaluated$h == h, ]                # forecasts at horizon h
   mz     <- lm(actual ~ model, data = d)
@@ -177,7 +168,7 @@ for (h in 1:H) {
   t_unbias <- wald_hac(unbias, matrix(1), 0, h)
   t_strong <- wald_hac(strong, diag(5), rep(0, 5), h)
   t_weak   <- weak_efficiency(d$error, h)
-  absolute <- bind_rows(absolute, tibble(
+  absolute <- rbind(absolute, data.frame(
     h               = h,
     n               = nrow(d),
     n_strong        = nobs(strong),                 # first h origins have no error_lag
@@ -196,13 +187,10 @@ for (h in 1:H) {
     weak_eff_p      = t_weak[["p"]]))
 }
 
-absolute %>%
-  select(h, n, n_strong, mean_error, var_error, rmse, mz_alpha, mz_beta,
-         mz_p, unbiased_p, strong_eff_p, weak_eff_p) %>%
-  mutate(across(-c(h, n, n_strong), ~ round(.x, 3))) %>%
-  as.data.frame()
+round(absolute[, c("h", "n", "n_strong", "mean_error", "var_error", "rmse", "mz_alpha",
+                   "mz_beta", "mz_p", "unbiased_p", "strong_eff_p", "weak_eff_p")], 3)
 
-write_csv(absolute, here("output", "eval_absolute.csv"))
+write_data(absolute, file.path(output_dir, "eval_absolute.csv"))
 ```
 
 ```{r error-variance, fig.width = 7, fig.height = 4}
@@ -218,7 +206,7 @@ variance_chart <- ggplot(absolute, aes(h, var_error)) +
   theme_minimal(base_size = 11)
 
 variance_chart
-ggsave(here("figures", "error_variance_by_h.png"), variance_chart,
+ggsave(file.path(figures_dir, "error_variance_by_h.png"), variance_chart,
        width = 7, height = 4, dpi = 300, bg = "white")
 ```
 
@@ -234,20 +222,20 @@ ggsave(here("figures", "error_variance_by_h.png"), variance_chart,
 # Comparison with each benchmark, by horizon.
 #   msfe_ratio / mafe_ratio: mean squared / absolute error of our model
 #     divided by that of the benchmark; < 1 means our model is more accurate.
-#   dm_*: Diebold-Mariano test of equal accuracy,
-#     Newey-West long-run variance of the loss differential with h-1 lags,
-#     standard normal: statistic (negative = our model more accurate) and
-#     p-value (small = significant).
+#   dm_*: Diebold-Mariano test of equal accuracy, long-run variance of the
+#     loss differential with h-1 lags, standard normal: statistic (negative =
+#     our model more accurate) and p-value (small = significant).
 # The bottom-up model is not nested in any of the benchmarks.
-relative <- tibble()
-for (h in 1:H) {
-  d <- evaluated[evaluated$h == h, ]                # forecasts at horizon h
-  e <- d$actual - d$model                           # our errors
-  for (b in c("ar1", "arima", "rw", "mean")) {
-    e_b    <- d$actual - d[[b]]                     # benchmark errors
+benchmarks <- c("ar1", "arima", "mean", "rw")
+relative <- NULL
+for (b in benchmarks) {
+  for (h in 1:H) {
+    d   <- evaluated[evaluated$h == h, ]            # forecasts at horizon h
+    e   <- d$actual - d$model                       # our errors
+    e_b <- d$actual - d[[b]]                        # benchmark errors
     dm_sq  <- dm_test(e, e_b, h, "squared")
     dm_abs <- dm_test(e, e_b, h, "absolute")
-    relative <- bind_rows(relative, tibble(
+    relative <- rbind(relative, data.frame(
       h            = h,
       benchmark    = b,
       msfe_ratio   = mean(e^2) / mean(e_b^2),
@@ -258,16 +246,16 @@ for (h in 1:H) {
       dm_mafe_p    = dm_abs[["p"]]))
   }
 }
-relative <- arrange(relative, benchmark, h)
 
-write_csv(relative, here("output", "eval_relative.csv"))
+write_data(relative, file.path(output_dir, "eval_relative.csv"))
 
 # MSFE ratio by horizon and benchmark (DM p-value in brackets)
-relative %>%
-  mutate(cell = sprintf("%.2f (%.2f)", msfe_ratio, dm_msfe_p)) %>%
-  select(h, benchmark, cell) %>%
-  pivot_wider(names_from = benchmark, values_from = cell) %>%
-  as.data.frame()
+table_msfe <- matrix(NA, H, length(benchmarks), dimnames = list(1:H, benchmarks))
+for (i in 1:nrow(relative)) {
+  table_msfe[relative$h[i], relative$benchmark[i]] <-
+    sprintf("%.2f (%.2f)", relative$msfe_ratio[i], relative$dm_msfe_p[i])
+}
+noquote(table_msfe)
 ```
 
 - **Random walk**: our model is more accurate at every horizon, and the gain grows with the horizon, from 38 % at h = 1 to 59 % at h = 12 (MSFE ratios 0.62 to 0.41). The difference is significant at 5 % at h = 1 and from h = 6 on, and at 10 % at h = 2 and 5.
@@ -284,12 +272,14 @@ Forecasting the four blocks separately clearly outperforms the naive benchmarks 
 # (squared error of our model minus squared error of the AR(1)), at h = 1, 4
 # and 8. Rising line: our model loses in that period; falling: it wins. The
 # last value is n times the difference in MSFE.
-cumulative_loss <- evaluated %>%
-  filter(h %in% c(1, 4, 8)) %>%
-  arrange(h, target) %>%
-  group_by(h) %>%
-  mutate(cum_loss = cumsum((actual - model)^2 - (actual - ar1)^2)) %>%
-  ungroup()
+cumulative_loss <- NULL
+for (h in c(1, 4, 8)) {
+  d <- evaluated[evaluated$h == h, ]
+  d <- d[order(d$target), ]
+  cumulative_loss <- rbind(cumulative_loss, data.frame(
+    h = h, target = d$target,
+    cum_loss = cumsum((d$actual - d$model)^2 - (d$actual - d$ar1)^2)))
+}
 
 cumulative_chart <- ggplot(cumulative_loss, aes(target, cum_loss, colour = factor(h))) +
   geom_line(linewidth = 0.8) +
@@ -299,7 +289,7 @@ cumulative_chart <- ggplot(cumulative_loss, aes(target, cum_loss, colour = facto
   theme_minimal(base_size = 11)
 cumulative_chart
 
-ggsave(here("figures", "cumulative_loss_ar1.png"), cumulative_chart,
+ggsave(file.path(figures_dir, "cumulative_loss_ar1.png"), cumulative_chart,
        width = 9, height = 4, dpi = 150)
 ```
 

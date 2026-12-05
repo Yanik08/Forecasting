@@ -18,12 +18,11 @@ The steps are:
 4.  **Check of the forecast recursion**: our own forecast code gives the same numbers as R.
 5.  **Re-aggregation check**: the four blocks rebuild headline CPI.
 
-All functions used here (`fit_blocks()`, `arima_paths()`, ...) are in `R/functions_models.R` and `R/functions_forecast.R`, so that 04, 05 and 06 estimate exactly the same models.
+All functions used here (`fit_blocks()`, `arima_forecast()`, ...) are in `R/functions_models.R` and `R/functions_forecast.R`, so that 04, 05 and 06 estimate exactly the same models.
 
 ```{r setup}
 # Packages, functions and settings (models, samples, horizon)
 source(here::here("R", "setup.R"))
-dir.create(here("output"), showWarnings = FALSE)
 
 # Quarterly data from 2000Q1, with logs x 100, the block weights and the drivers
 q <- load_quarterly(start_estimation)
@@ -50,39 +49,35 @@ The seasonal adjustment is the one of 03, section 3.2: oil products, imported an
 
 ```{r}
 # Coefficients with standard errors and t-statistics
-arima_table <- tibble()
+arima_table <- NULL
 for (b in names(arima_fits)) {
   fit <- arima_fits[[b]]
   se  <- sqrt(diag(fit$var.coef))
-  arima_table <- bind_rows(arima_table, tibble(
-    block = b, term = names(coef(fit)), estimate = coef(fit),
-    std_error = se, t_stat = coef(fit) / se))
+  arima_table <- rbind(arima_table, data.frame(block = b, term = names(coef(fit)),
+                                               estimate = coef(fit), std_error = se,
+                                               t_stat = coef(fit) / se))
 }
-arima_table %>%
-  mutate(across(where(is.double), ~ round(.x, 3))) %>%
-  as.data.frame()
+rownames(arima_table) <- NULL
+print(arima_table, digits = 3)
 
 # Residual checks per block (small p-value = problem):
 #   Ljung-Box, 8 lags (two years), degrees of freedom corrected for the
 #     number of ARMA coefficients. H0 = no autocorrelation.
 #   Jarque-Bera. H0 = normal residuals (skewness 0, kurtosis 3).
 #   ARCH: Ljung-Box on the squared residuals, 4 lags. H0 = constant variance.
-diagnostics <- tibble()
+diagnostics <- NULL
 for (b in names(arima_fits)) {
   e <- residuals(arima_fits[[b]])
   k <- arima_fits[[b]]$arma[1] + arima_fits[[b]]$arma[2]   # number of AR and MA terms
-  diagnostics <- bind_rows(diagnostics, tibble(
-    block         = b,
-    ljung_box_p   = ljung_box(e, 8, fitdf = k)[["p"]],
-    jarque_bera_p = jarque.bera.test(e)$p.value,
-    arch_p        = ljung_box(e^2, 4)[["p"]]))
+  diagnostics <- rbind(diagnostics, data.frame(block         = b,
+                                               ljung_box_p   = ljung_box(e, 8, fitdf = k)[["p"]],
+                                               jarque_bera_p = jarque_bera(e)[["p"]],
+                                               arch_p        = ljung_box(e^2, 4)[["p"]]))
 }
-diagnostics %>%
-  mutate(across(where(is.double), ~ round(.x, 3))) %>%
-  as.data.frame()
+print(diagnostics, digits = 3)
 
-write_csv(left_join(arima_table, diagnostics, by = "block"),
-          here("output", "estimates_arima.csv"))
+write_data(merge(arima_table, diagnostics, by = "block", sort = FALSE),
+           file.path(output_dir, "estimates_arima.csv"))
 ```
 
 Each block has an external driver and an outlier dummy; imported goods also have the strong-franc dummy (03, section 5). The dummies are zero in the forecast.
@@ -114,15 +109,14 @@ summary(ecm$sr)$r.squared
 
 # Residual checks, as for the ARIMA blocks: Ljung-Box, Jarque-Bera and ARCH
 e_oil <- residuals(ecm$sr)
-c(ljung_box_p   = ljung_box(e_oil, 8)[["p"]],
-  jarque_bera_p = jarque.bera.test(e_oil)$p.value,
-  arch_p        = ljung_box(e_oil^2, 4)[["p"]]) %>%
-  round(3)
+round(c(ljung_box_p   = ljung_box(e_oil, 8)[["p"]],
+        jarque_bera_p = jarque_bera(e_oil)[["p"]],
+        arch_p        = ljung_box(e_oil^2, 4)[["p"]]), 3)
 
-ecm_table <- bind_rows(
-  tibble(equation = "long run",  term = names(coef(ecm$lr)), estimate = coef(ecm$lr)),
-  tibble(equation = "short run", term = names(coef(ecm$sr)), estimate = coef(ecm$sr)))
-write_csv(ecm_table, here("output", "estimates_ecm.csv"))
+ecm_table <- rbind(data.frame(equation = "long run",  term = names(coef(ecm$lr)), estimate = coef(ecm$lr)),
+                   data.frame(equation = "short run", term = names(coef(ecm$sr)), estimate = coef(ecm$sr)))
+rownames(ecm_table) <- NULL
+write_data(ecm_table, file.path(output_dir, "estimates_ecm.csv"))
 ```
 
 **Long run.** Oil product prices rise by 0.42 % when Brent rises by 1 % and by 0.60 % when the franc weakens by 1 % against the USD, plus a trend of 0.41 % per quarter (about 1.6 % per year) for taxes and margins.
@@ -134,19 +128,19 @@ The ECM is a conditional model: forecasts of oil products need paths for Brent a
 # 4. Check of the forecast recursion
 
 ```{r}
-# arima_paths() is our own implementation of the optimal forecast:
+# arima_forecast() is our own implementation of the optimal forecast:
 # future shocks set to zero, past values and shocks kept.
-# With zero shocks it must give the same point forecast as R's predict().
-check <- tibble()
+# It must give the same point forecast as R's predict().
+check <- NULL
 for (b in names(arima_fits)) {
   fit    <- arima_fits[[b]]
   y      <- sa[[b]]
-  ours   <- drop(arima_paths(fit, y, fcst_horizon))
+  ours   <- arima_forecast(fit, y, fcst_horizon)
   theirs <- predict(fit, n.ahead = fcst_horizon,
                     newxreg = arima_newxreg(fit, length(y), fcst_horizon))$pred
-  check  <- bind_rows(check, tibble(block = b, max_difference = max(abs(ours - theirs))))
+  check  <- rbind(check, data.frame(block = b, max_difference = max(abs(ours - theirs))))
 }
-as.data.frame(check)
+check
 ```
 
 The largest difference is of the order of 10⁻¹³, i.e. rounding error. Our forecast code therefore implements the optimal forecast correctly, and is the one used for the forecasts in 05 and 06.
@@ -156,51 +150,45 @@ The largest difference is of the order of 10⁻¹³, i.e. rounding error. Our fo
 ```{r}
 # Rebuild headline CPI from the four blocks with each year's weights, linked
 # at Q4 of the previous year, and compare y-y inflation with the published
-# headline. This is the aggregation used for the forecasts in 06.
+# headline. This is the aggregation used for the forecasts in 06:
+#   P_cpi(t) = P_cpi(Q4) * sum_i w_i P_i(t) / P_i(Q4) / sum_i w_i
 all_q <- load_quarterly(as.Date("1987-01-01"))
+n <- nrow(all_q)
 
-# Ratio of each block to its level in Q4 of the previous year, averaged
-# with that year's weights
-rebuilt <- all_q %>%
-  mutate(base_date = as.Date(paste0(year - 1, "-10-01"))) %>%
-  left_join(all_q %>% select(base_date = date, b_cpi = cpi_total, b_oil = cpi_oil,
-                             b_rent = cpi_rent, b_imp = cpi_imp_xoil,
-                             b_dom = cpi_dom_xrent),
-            by = "base_date") %>%
-  mutate(link = (w_oil * cpi_oil / b_oil + w_rent * cpi_rent / b_rent +
-                 w_imp_xoil * cpi_imp_xoil / b_imp +
-                 w_dom_xrent * cpi_dom_xrent / b_dom) /
-                (w_oil + w_rent + w_imp_xoil + w_dom_xrent))
-
-# Chain the links year by year: each Q4 rebuilt level is the base of the
-# following year
-rebuilt$cpi_rebuilt <- NA_real_
-first <- which(!is.na(rebuilt$link))[1]
-rebuilt$cpi_rebuilt[first - 1] <- rebuilt$cpi_total[first - 1]
-for (i in first:nrow(rebuilt)) {
-  base_i <- match(rebuilt$base_date[i], rebuilt$date)
-  rebuilt$cpi_rebuilt[i] <- rebuilt$cpi_rebuilt[base_i] * rebuilt$link[i]
+# The first quarters have no Q4 of the previous year in the data: there the
+# rebuilt index starts at the published one
+rebuilt <- rep(NA, n)
+for (t in 1:n) {
+  base <- which(all_q$date == as.Date(paste0(year_of(all_q$date[t]) - 1, "-10-01")))
+  if (length(base) == 0 || is.na(all_q$w_oil[t])) {
+    rebuilt[t] <- all_q$cpi_total[t]
+    next
+  }
+  link <- 0
+  wsum <- 0
+  for (b in block_names) {
+    w_b  <- all_q[[paste0("w_", b)]][t]
+    link <- link + w_b * all_q[[paste0("cpi_", b)]][t] / all_q[[paste0("cpi_", b)]][base]
+    wsum <- wsum + w_b
+  }
+  rebuilt[t] <- rebuilt[base] * link / wsum
 }
 
-# y-y inflation, published vs rebuilt
-reagg <- rebuilt %>%
-  mutate(pi_published = log100(cpi_total / lag(cpi_total, 4)),
-         pi_rebuilt   = log100(cpi_rebuilt / lag(cpi_rebuilt, 4)),
-         gap_pp       = pi_rebuilt - pi_published) %>%
-  filter(date >= start_estimation) %>%
-  select(date, pi_published, pi_rebuilt, gap_pp)
+# y-y inflation, published vs rebuilt, from 2000
+reagg <- data.frame(date         = all_q$date,
+                    pi_published = log100(all_q$cpi_total / lag_k(all_q$cpi_total, 4)),
+                    pi_rebuilt   = log100(rebuilt / lag_k(rebuilt, 4)))
+reagg$gap_pp <- reagg$pi_rebuilt - reagg$pi_published
+reagg <- reagg[reagg$date >= start_estimation, ]
 
-c(max_abs_gap_pp  = round(max(abs(reagg$gap_pp)), 3),
-  mean_abs_gap_pp = round(mean(abs(reagg$gap_pp)), 3))
+round(c(max_abs_gap_pp = max(abs(reagg$gap_pp)), mean_abs_gap_pp = mean(abs(reagg$gap_pp))), 3)
 
-reagg %>%
-  pivot_longer(c(pi_published, pi_rebuilt), names_to = "series", values_to = "yoy") %>%
-  ggplot(aes(date, yoy, colour = series, linetype = series)) +
-  geom_line() +
-  labs(title = "Headline y-o-y inflation: published vs rebuilt from the 4 blocks, in %",
-       colour = NULL, linetype = NULL, x = NULL, y = NULL)
+plot(reagg$date, reagg$pi_published, type = "l", xlab = "", ylab = "",
+     main = "Headline y-o-y inflation: published vs rebuilt from the 4 blocks, in %")
+lines(reagg$date, reagg$pi_rebuilt, col = "red", lty = 2)
+legend("topleft", c("published", "rebuilt"), col = c("black", "red"), lty = 1:2, bty = "n")
 
-write_csv(reagg, here("output", "reaggregation_check.csv"))
+write_data(reagg, file.path(output_dir, "reaggregation_check.csv"))
 ```
 
 The four blocks rebuild headline inflation almost exactly: the average gap is 0.016 percentage points and the largest 0.14 pp (2009Q3). The small gap comes from linking at the Q4 average instead of December and from rounding in the published indices. Forecasting the four blocks and aggregating them with the CPI weights therefore gives a valid forecast of headline inflation.
