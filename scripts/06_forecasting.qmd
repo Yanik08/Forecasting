@@ -173,7 +173,7 @@ ggsave(file.path(figures_dir, "fan_chart_headline.png"), fan_chart,
 
 The fan chart summarises the forecast: after the 2021–2023 surge and the return close to zero in 2025, headline inflation is expected to stay low, around 0.7–0.9 %, within the SNB range. The bands, as wide as our past forecast errors, show that both a return to negative inflation and, less likely, inflation above 2 % are possible over the horizon.
 
-# 5. Contributions of the blocks
+# 5. Contributions of the blocks (for non technical report)
 
 Contribution of each block to headline inflation = its weight in the CPI basket times its own y-y inflation, observed since 2018 and forecast. The contributions add up to headline inflation only approximately (gap at most about 0.1 pp), because the BFS chains the index every year.
 
