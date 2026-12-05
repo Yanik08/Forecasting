@@ -12,9 +12,11 @@ The project forecasts Swiss year-on-year CPI inflation for 2026Q4–2029Q3. Head
 To run the project, open `Forecasting.Rproj` and run `source("main.R")`. Every script sources `R/setup.R` itself, so each one can also be run or rendered on its own. The recursive evaluation (05) takes a few minutes. Required packages:
 
 ``` r
-install.packages(c("here", "tidyverse", "readxl", "urca", "tseries", "lmtest",
-                   "seasonal", "curl", "jsonlite", "knitr"))
+install.packages(c("here", "readxl", "curl", "jsonlite", "seasonal", "urca",
+                   "ggplot2", "knitr"))
 ```
+
+The computations are written in base R (loops, `lm()`, `arima()`) and the tests are coded by hand. Packages are used only for paths (here), Excel files (readxl), downloads (curl, jsonlite), X-13 (seasonal), the unit-root tests and their critical values (urca), the report figures (ggplot2) and `main.R` (knitr).
 
 ## 2 Settings: `R/setup.R`
 
@@ -51,43 +53,46 @@ No changes by the user are needed in these files.
 
 ### 3.1 `R/functions_data.R`
 
+- `log100(x)`, `year_of(date)`, `month_of(date)`, `quarter_of(date)`, `quarter_start(date)`, `lag_k(x, k)`: small helpers (100 × log, parts of a date, first day of the quarter, value k periods earlier).
+- `write_data(data, file)`, `read_data(file)`: write and read the CSV files of `data/processed/` and `output/` (numbers with 17 digits, so they are read back exactly).
 - `raw(file)`, `needs_download(file)`: path of a raw file; whether it must be downloaded (missing or `refresh_raw = TRUE`).
-- `download_raw(url, dest, source)`: downloads a file unchanged and records it with `log_download()` in `data/raw/download_log.csv`.
+- `download_raw(url, dest, source)`: downloads a file unchanged and records it in `data/raw/download_log.csv`.
 - `bfs_latest(bfs_number)`, `snb_url(cube, from, dim_sel)`, `eurostat_url(dataset, key)`: download links for the BFS, the SNB data portal and Eurostat.
 - `read_snb(path)`, `read_seco_q(path, sheet)`, `read_cpi_weights(path, sheet)`: read the SNB CSV files, the SECO GDP workbook and the BFS weight workbook (one sheet per basket).
-- `excel_date(x)`, `percent(x)`: convert Excel date numbers and rates written as text ("1,25 %").
-- `to_quarterly(data, col)`: quarterly averages of a monthly series (complete quarters only).
+- `month_date(x)`, `excel_date(x)`, `percent(x)`: convert "2026-11" month labels, Excel date numbers and rates written as text ("1,25 %").
+- `to_wide(date, series, value)`: one column per series.
+- `check_series(data, by)`: period, missing values, duplicated and missing dates of a cleaned series.
+- `to_quarterly(date, value)`: quarterly averages of a monthly series (complete quarters only).
 - `load_quarterly(start)`: the quarterly data used by 03–06 (100 × log of each index, block weights, drivers).
 - `latest_weights(hist)`: block weights of the last observed year.
 
 ### 3.2 `R/functions_seasonal.R`
 
-- `seasonal_test(data)`: regresses quarterly inflation on quarter dummies; F-test of equal means.
+- `seasonal_test(date, qoq)`: regresses quarterly inflation on quarter dummies; F-test of equal means, computed from the R².
 - `x13_adjust(index, start_date, h)`: X-13ARIMA-SEATS (log transformation, other defaults). Returns the adjusted series `sa` and the seasonal component for the next h quarters `sf_fc`.
 
 ### 3.3 `R/functions_models.R`
 
-- `to_ts(x)`: quarterly `ts` starting in 2000Q1.
 - `make_xreg(data, dummies, driver, form)`: regressor matrix (dummies and driver).
 - `arima_drift(y, p, q, X)`: ARIMA(p,1,q) with drift.
-- `select_models(data, vars, dummies_list, drivers, forms, labels)`: estimates p = 0..3, q = 0..2 for every form of the driver and returns BIC and the Ljung-Box p-value of each model.
+- `select_arima(y, data, dummies, driver, forms, max.p, max.q)`: estimates p = 0..3, q = 0..2 for every form of the driver of one block and returns AIC, BIC (computed by formula) and the Ljung-Box p-value of each model.
 - `ecm_formula(L)`: short-run equation of the ECM with L lags.
 - `fit_arima(y, spec, dates, data)`: estimates one block with its `arima_specs` entry (drift, cumulated dummies, lagged driver levels as `xreg`).
 - `driver_future(fit, h)`, `arima_newxreg(fit, n, h)`: regressors over the forecast horizon.
-- `arima_coefs(fit)`: AR and MA coefficients in the notation of the documentation.
+- `arima_coefs(fit)`: AR, MA, drift, dummy and driver coefficients in the notation of the documentation.
 - `fit_ecm(oil, brent, usd)`: Engle-Granger two-step estimation (long-run relation with a trend, then the ECM with one lag).
 
 ### 3.4 `R/functions_forecast.R`
 
-All forecast functions return a matrix with one row per horizon and one column per path; with zero shocks and one column this is the point forecast.
+The forecasts are point forecasts (future shocks set to zero), written as loops.
 
-- `arima_paths(fit, y, h, shocks)`: forecast log levels of an ARIMA block, written as a loop.
-- `ecm_paths(fit, h, brent_fc, usd_fc, shocks)`: forecast log levels of oil products.
-- `random_walk(x, h, N)`: driver held at its last value.
+- `arima_forecast(fit, y, h)`: forecast log levels of an ARIMA block.
+- `ecm_forecast(fit, h, brent_fc, usd_fc)`: forecast log levels of oil products.
+- `random_walk(x, h)`: driver held at its last value.
 - `yoy_forecast(y_hist, y_fc)`: year-on-year inflation over the horizon.
 - `aggregate_headline(hist, fc_dates, fc_y, w)`: aggregates the blocks to headline inflation, chain-linked at Q4 as the BFS does.
 - `fit_blocks(hist, H, specs)`: X-13 on each block, then estimation of the four models.
-- `forecast_point(hist, H, specs, fits)`: forecast of the four blocks, seasonal component added back, aggregation to headline year-on-year inflation. Used by 05 and 06.
+- `forecast_point(hist, H, specs)`: forecast of the four blocks, seasonal component added back, aggregation to headline year-on-year inflation. Used by 05 and 06.
 
 ### 3.5 `R/functions_evaluation.R`
 
@@ -96,6 +101,8 @@ The tests are written by hand.
 - `newey_west(fit, lag)`: Newey-West covariance matrix (Bartlett weights).
 - `wald_hac(fit, R, r, h)`: Wald test of R b = r with Newey-West errors, h − 1 lags.
 - `ljung_box(x, m, fitdf)`: Ljung-Box test of white noise.
+- `jarque_bera(x)`: Jarque-Bera test of normality.
+- `granger_test(y, x, L)`: Granger causality F-test (does x help predict y).
 - `weak_efficiency(e, h, lags)`: fits an MA(h−1) to the errors and tests its residuals with Ljung-Box.
 - `dm_test(e1, e2, h, loss)`: Diebold-Mariano test of equal accuracy.
 
@@ -115,7 +122,7 @@ Cleans each series, builds the two blocks the BFS does not publish (imported exc
 
 ### 4.4 `04_model_estimation.qmd`
 
-1.  Estimation of the four blocks. 2. ARIMA coefficients and residual checks (Ljung-Box, Jarque-Bera, ARCH). 3. Oil ECM and its residual checks. 4. Check that `arima_paths()` gives the same forecast as `predict()`. 5. Check that the aggregation reproduces published headline inflation.
+1.  Estimation of the four blocks. 2. ARIMA coefficients and residual checks (Ljung-Box, Jarque-Bera, ARCH). 3. Oil ECM and its residual checks. 4. Check that `arima_forecast()` gives the same forecast as `predict()`. 5. Check that the aggregation reproduces published headline inflation.
 
 ### 4.5 `05_evaluation.qmd`
 
@@ -134,4 +141,4 @@ Cleans each series, builds the two blocks the BFS does not publish (imported exc
 
 ## 6 Annex: code quiz
 
-`quiz/code_quiz.html` and `quiz/mock_exams.html` are study material for the oral and not part of the analysis. `python3 quiz/build.py` rebuilds them after the code changes.
+`quiz/code_quiz.html` and `quiz/mock_exams.html` (whole code), `quiz/functions_quiz.html` and `quiz/functions_mock_exams.html` (our functions in `R/` only) are study material for the oral and not part of the analysis. `python3 quiz/build.py` rebuilds them after the code changes.

@@ -13,13 +13,13 @@ def E(sec, title, intro, file, start, end, plus, parts):
 
 
 # ---------------------------------------------------------------------------
-E("Model selection", "select_models(): the ARIMA grid",
+E("Model selection", "select_arima(): the ARIMA grid",
   "Consider our function that selects the ARIMA model of each block (R/functions_models.R), called in 03, section 5.",
-  "R/functions_models.R", "select_models <- function", 'lb_p = lb[["p"]]', 6, [
+  "R/functions_models.R", "select_arima <- function", 'aic = aic, bic = bic, lb_p = lb[["p"]]))', 4, [
   (r"""<p>Explain the objective of this function and the role of the three nested loops (over <code>form</code>, <code>p</code> and <code>q</code>).</p>""",
-   r"""<p>It estimates every candidate model of each ARIMA block and stores its information criteria and residual test, so that we can choose the model in 03. For each block (<code>b</code>) and each form of the external driver (<code>form</code>: "none", "lag1", "sum4", ...), the loops over \(p = 0..3\) and \(q = 0..2\) fit an ARIMA(p,1,q) with drift and the block's dummies. Each row of <code>results</code> has the block, p, q, driver form, AIC, BIC and the Ljung-Box p-value. BIC then chooses the orders and the driver form jointly, all on the same sample.</p>"""),
-  (r"""<p>In 03 the candidate forms are: rents 4 ("none", "lag1", "lag2", "lag4"), imported goods 2 ("none", "lag1"), domestic goods 5 ("none", "lag1", "lag4", "sum2", "sum4"). How many models does one call of <code>select_models()</code> fit? How many in 03 in total, knowing it is called twice (with and without the outlier dummies)?</p>""",
-   r"""<p>Per form: \(4 \times 3 = 12\) models (p = 0..3, q = 0..2). Per call: \((4 + 2 + 5) \times 12 = 132\) models. Two calls: 264 models. Models that fail to converge are skipped by <code>tryCatch</code>/<code>next</code>, so the number of rows can be slightly smaller.</p>"""),
+   r"""<p>It estimates every candidate model of each ARIMA block and stores its information criteria and residual test, so that we can choose the model in 03. It is called once per block (03). For each form of the external driver (<code>form</code>: "none", "lag1", "sum4", ...), <code>make_xreg()</code> builds the regressors, and the loops over \(p = 0..3\) and \(q = 0..2\) fit an ARIMA(p,1,q) with drift and the block's dummies (<code>arima_drift()</code>). Each row of <code>results</code> has p, q, driver form, AIC, BIC and the Ljung-Box p-value. BIC then chooses the orders and the driver form jointly, all on the same sample.</p>"""),
+  (r"""<p>In 03 the candidate forms are: rents 4 ("none", "lag1", "lag2", "lag4"), imported goods 2 ("none", "lag1"), domestic goods 5 ("none", "lag1", "lag4", "sum2", "sum4"). How many models does <code>select_arima()</code> fit for each block? How many in 03 in total, knowing it is called twice per block (with and without the outlier dummies)?</p>""",
+   r"""<p>Per form: \(4 \times 3 = 12\) models (p = 0..3, q = 0..2). Rents 48, imported 24, domestic 60: \((4 + 2 + 5) \times 12 = 132\) models. Twice: 264 models. Models that fail are skipped by <code>try()</code>/<code>next</code>, so the number of rows can be slightly smaller.</p>"""),
   (r"""<p>Hypothetical results for rents:</p>
 <table><tr><th>Model</th><th>BIC</th><th>Ljung-Box p</th></tr>
 <tr><td>ARIMA(3,1,0), lag2</td><td>−58.1</td><td>0.88</td></tr>
@@ -41,8 +41,8 @@ E("Model selection", "make_xreg(): driver forms",
   "R/functions_models.R", "make_xreg <- function", "ncol(X) == 0", 2, [
   (r"""<p>Explain the objective of this function. What does it return for <code>make_xreg(data, c("outlier_2000q4"), "mortgage_rate", "lag2")</code>?</p>""",
    r"""<p>It builds the matrix of regressors of one candidate model: the dummy columns of the block, plus the external driver in the requested form. Here: three columns, <code>outlier_2000q4</code> (the cumulated dummy), <code>mortgage_rate_l1</code> and <code>mortgage_rate_l2</code> (lagged levels). <code>arima()</code> differences them, so the model contains \(D_t\), \(\Delta m_{t-1}\) and \(\Delta m_{t-2}\).</p>"""),
-  (r"""<p>What does <code>substr(form, 4, 4)</code> return for "sum4"? Would the code need to be modified if we wanted to test 12 lags ("lag12")?</p>""",
-   r"""<p>It returns the 4th character, "4", converted to the number 4. For "lag12" it would return "1": the code would silently use one lag. It would need <code>substring(form, 4)</code> (from the 4th character to the end), and the lag columns <code>_l1</code> ... <code>_l12</code> would have to be created in <code>load_quarterly()</code>, which currently builds only 4 lags.</p>"""),
+  (r"""<p>What do <code>substr(form, 1, 3)</code> and <code>substring(form, 4)</code> return for "sum4"? Would the code need to be modified if we wanted to test 12 lags ("lag12")?</p>""",
+   r"""<p>"sum" (the type) and "4" (from the 4th character to the end), converted to the number 4. For "lag12", <code>substring()</code> gives "12", so this function works. But the lag columns <code>_l1</code> ... <code>_l12</code> must exist: <code>load_quarterly()</code> builds only 4 lags (<code>for (k in 1:4)</code>), so that loop must change, otherwise <code>data[, ...]</code> stops with "undefined columns selected".</p>"""),
   (r"""<p>Hypothetical values of the euro-area HICP (100 × log) in two consecutive quarters, columns <code>hicp_ea_l1..l4</code>:<br>quarter \(t\): 120.0, 119.5, 119.0, 118.4<br>quarter \(t-1\): 119.5, 119.0, 118.4, 117.9<br>Compute <code>driver_sum</code> in both quarters and its change. Interpret, and compute the effect on domestic inflation with \(b = 0.0553\).</p>""",
    r"""<p><code>driver_sum</code> = 476.9 in \(t\) and 474.8 in \(t-1\); change = 2.1. The change of the sum of the four lagged levels is \(x_{t-1} - x_{t-5}\) = 120.0 − 117.9 = 2.1: the y-y euro-area inflation of the previous quarter (2.1 %). Effect: \(0.0553 \times 2.1 = 0.116\) pp of domestic quarterly inflation (about 0.46 pp per year).</p>"""),
   (r"""<p>Why does the function return <code>NULL</code> when there is no column? When can this happen?</p>""",
@@ -53,12 +53,12 @@ E("Model selection", "make_xreg(): driver forms",
 
 E("Model selection", "Unit roots and cointegration (03)",
   "Consider the stationarity tests and the Engle-Granger test of 03, sections 4 and 6.",
-  "scripts/03_descriptive_analysis.qmd", "unit_roots <- tibble()", "kpss_diff  = kpss_d@teststat", 1, [
+  "scripts/03_descriptive_analysis.qmd", "unit_roots <- NULL", "kpss_diff  = kpss_d@teststat", 1, [
   (r"""<p>Explain the objective of this loop. Why <code>type = "trend"</code> for the levels and <code>"drift"</code> for the first differences?</p>""",
    r"""<p>It tests whether each series (adjusted blocks, Brent, USD, Brent in CHF) is stationary in levels and in first differences, with ADF (H0: unit root) and KPSS (H0: stationary). Price levels trend upwards, so the level test must include a constant and a trend; otherwise a trend-stationary series would look like a unit root. First differences (inflation) have a non-zero mean but no trend: constant only. KPSS uses "tau" (trend) and "mu" (constant) for the same reason.</p>"""),
   (r"""<p>Hypothetical: for <code>sa_rent</code>, ADF in levels = −1.9 (5 % critical value −3.45), KPSS in levels = 0.31 (critical value 0.146), ADF in differences = −4.2 (critical value −2.88), KPSS in differences = 0.20 (critical value 0.463). Conclusion? What \(d\) do we use?</p>""",
    r"""<p>Levels: ADF −1.9 > −3.45, does not reject the unit root; KPSS 0.31 > 0.146, rejects stationarity: non-stationary. Differences: ADF −4.2 < −2.88 rejects the unit root; KPSS 0.20 < 0.463 does not reject: stationary. The series is I(1), so \(d = 1\): we model quarterly inflation \(\Delta y\), ARIMA(p,1,q).</p>"""),
-  (r"""<p>The Engle-Granger test applies <code>ur.df(residuals(lr_trend), type = "none")</code> and compares with −4.10 instead of the usual ADF value. Why "none", and why a different critical value?</p>""",
+  (r"""<p>The Engle-Granger test applies <code>urca::ur.df(residuals(lr_trend), type = "none")</code> and compares with −4.10 instead of the usual ADF value. Why "none", and why a different critical value?</p>""",
    r"""<p>OLS residuals with a constant have mean zero by construction, so no constant is needed in the test regression. The residuals come from an estimated regression: OLS picks the coefficients that make them as small (and as stationary-looking) as possible, so the usual ADF critical values would reject too often. MacKinnon (2010) values for 3 variables, 5 %: −3.74 (constant), −4.10 (constant + trend).</p>"""),
   (r"""<p>Our results: −3.18 with a constant only, −5.87 with constant and trend. Conclusion for the oil model?</p>""",
    r"""<p>Constant only: −3.18 > −3.74, no cointegration, there is no stable long-run relation without trend. With trend: −5.87 < −4.10, cointegration: oil products, Brent and USD share a stochastic trend, the gap \(z_t\) is stationary. Hence an error-correction model with the trend in the long-run relation (the trend captures rising taxes and margins).</p>"""),
@@ -72,11 +72,11 @@ E("ARIMA estimation", "fit_arima(): dummies",
   "Consider the first part of our estimation function for the ARIMA blocks (R/functions_models.R).",
   "R/functions_models.R", "fit_arima <- function", "colnames(dummy_growth)[ncol(dummy_growth)] <- name", 2, [
   (r"""<p>Explain the objective of the loop over <code>names(spec$dummies)</code>. What is the difference between what goes into <code>xreg</code> and into <code>dummy_growth</code>?</p>""",
-   r"""<p>For each dummy of the block it builds \(D_t\) = 1 inside its period, 0 outside. <code>xreg</code> receives <code>cumsum(D)</code>, the dummy in levels: <code>arima()</code> differences the regressors with \(y\), so in the inflation equation it becomes \(D_t\). <code>dummy_growth</code> stores \(D_t\) itself, used later in <code>arima_paths()</code> to remove the dummy effect from observed inflation.</p>"""),
+   r"""<p>For each dummy of the block it builds \(D_t\) = 1 inside its period, 0 outside. <code>xreg</code> receives <code>cumsum(D)</code>, the dummy in levels: <code>arima()</code> differences the regressors with \(y\), so in the inflation equation it becomes \(D_t\). <code>dummy_growth</code> stores \(D_t\) itself, used later in <code>arima_forecast()</code> to remove the dummy effect from observed inflation.</p>"""),
   (r"""<p>Quarters 2011Q2, 2011Q3, 2011Q4, 2012Q1 and the impulse dummy <code>outlier_2011q4</code> (from = to = 2011Q4). Write \(D\), <code>cumsum(D)</code> and the first difference of <code>cumsum(D)</code>. What does the dummy do to the level and to inflation?</p>""",
    r"""<p>\(D = (0, 0, 1, 0)\), <code>cumsum</code> = (0, 0, 1, 1), difference = (0, 1, 0) for 2011Q3–2012Q1, i.e. \(D_t\) again. Inflation is shifted in 2011Q4 only; the level is shifted permanently from 2011Q4 on (a level shift, as detected by X-13). Our estimate: −2.0 pp in 2011Q4 (franc peak).</p>"""),
-  (r"""<p>The strong-franc dummy covers 2009Q1–2016Q4. How many quarters have \(D = 1\)? In the recursive evaluation, at the origin 2012Q4, what is <code>sum(D)</code>? And for <code>outlier_2023q1</code> at that origin: what does the condition <code>sum(D) &gt; 0</code> do?</p>""",
-   r"""<p>8 years × 4 = 32 quarters. At origin 2012Q4 the sample ends in 2012Q4: 2009Q1–2012Q4 = 16 quarters. For 2023Q1, \(D\) is all zeros: a column of zeros cannot be estimated (singular regressors), so <code>sum(D) &gt; 0</code> leaves the dummy out at that origin.</p>"""),
+  (r"""<p>The strong-franc dummy covers 2009Q1–2016Q4. How many quarters have \(D = 1\)? In the recursive evaluation, at the origin 2012Q4, what is <code>sum(D)</code>? And for <code>outlier_2023q1</code> at that origin: what does <code>if (sum(D) == 0) next</code> do?</p>""",
+   r"""<p>8 years × 4 = 32 quarters. At origin 2012Q4 the sample ends in 2012Q4: 2009Q1–2012Q4 = 16 quarters. For 2023Q1, \(D\) is all zeros: a column of zeros cannot be estimated (singular regressors), so <code>next</code> skips the dummy at that origin.</p>"""),
   (r"""<p>What would change if the order were \(c(p, 0, q)\) instead of \(c(p, 1, q)\)? Would the code need to be modified?</p>""",
    r"""<p>Yes. With \(d = 0\), <code>arima()</code> does not difference: the drift column \(1..n\) would be a linear trend in the level of the series (not a constant growth), <code>arima()</code> would also add an intercept (<code>include.mean = TRUE</code> by default), and <code>cumsum(D)</code> would be a ramp in levels instead of a shift in growth. We would have to enter \(D\) itself, drop or reinterpret the drift, and the forecast functions (which cumulate inflation to levels) would have to change. The number of observations would be \(n\) instead of \(n - 1\).</p>"""),
   (r"""<p>Our estimates for imported goods: strong_franc = −0.429, outlier_2011q4 = −2.00, drift = 0.008. Interpret. What is the cumulated effect of the strong-franc period on the price level? What happens to the dummies in the forecast?</p>""",
@@ -107,9 +107,9 @@ E("ARIMA estimation", "driver_future(): the driver over the horizon",
 
 
 # ---------------------------------------------------------------------------
-E("Forecasting", "arima_paths(): the optimal forecast",
+E("Forecasting", "arima_forecast(): the optimal forecast",
   "Consider our forecast function for the ARIMA blocks (R/functions_forecast.R).",
-  "R/functions_forecast.R", "x_hist <- diff(y) - cf$mu", "y[length(y)] + matrix(apply(dy, 2, cumsum), h, N)", 0, [
+  "R/functions_forecast.R", "# 1. Observed ARMA part and residuals", "y[n] + cumsum(dy)", 0, [
   (r"""<p>Explain the objective of this code and the role of the loop over <code>j</code>.</p>""",
    r"""<p>It computes the optimal \(h\)-step forecast of an ARIMA(p,1,q) with drift, dummies and driver. \(x_t\) is observed inflation net of the drift, the dummy effects and the driver contribution: the ARMA part. The loop iterates the ARMA equation forward, \(\hat x_{T+j} = \sum a_i \hat x_{T+j-i} + \sum m_k \hat\varepsilon_{T+j-k}\), with future shocks set to their expectation 0 and past values observed. Then the drift and the future driver contribution are added back (dummies are 0), and inflation is cumulated into log levels from \(y_T\).</p>"""),
   (r"""<p>Domestic goods: AR(1), \(a = 0.4403\), \(\mu = 0.0223\). Hypothetically observed inflation in \(T\) is 0.50 % with a driver contribution of 0.15, the dummy is 0, and the future driver contribution is constant at 0.119. Compute \(x_T\), the forecast inflation for \(h = 1, 2\), and \(\hat y_{T+1}, \hat y_{T+2}\) if \(y_T = 100\).</p>""",
@@ -119,43 +119,43 @@ E("Forecasting", "arima_paths(): the optimal forecast",
 \(\hat y_{T+1} = 100.286\), \(\hat y_{T+2} = 100.491\).</p>"""),
   (r"""<p>Towards which value does quarterly inflation converge in c)? In % per year? Why?</p>""",
    r"""<p>\(\hat x_{T+h} = a^h x_T \to 0\) because \(|a| &lt; 1\) (stationary AR). So \(\widehat{\Delta y} \to \mu + 0.119 = 0.142\) % per quarter, about 0.57 % per year: the drift plus euro-area inflation at its average. This is the long-run level our domestic forecast settles at (about 0.6 %).</p>"""),
-  (r"""<p>Why is the dummy effect subtracted from observed inflation in <code>x_hist</code>? What would go wrong for domestic goods in 2023Q1 without it?</p>""",
+  (r"""<p>Why is the dummy effect subtracted from observed inflation in <code>x</code>? What would go wrong for domestic goods in 2023Q1 without it?</p>""",
    r"""<p>The ARMA part must be computed as in the estimation, where the dummy is a regressor. In 2023Q1 the electricity tariffs raised inflation by 0.96 pp; that jump is explained by the dummy. Without subtracting it, \(x\) in 2023Q1 would contain the jump and the AR term would propagate part of it into the following quarters, and, if the origin is right after it, into the forecast. In the forecast \(D = 0\): the jump does not repeat.</p>"""),
-  (r"""<p>Our rent model is ARIMA(3,1,0). Would the code need to be modified for an ARIMA(0,1,1) (the headline benchmark)? What role do the residuals <code>e_hist</code> play then?</p>""",
-   r"""<p>No: \(p\) and \(q\) are read from the fit, and <code>if (p &gt; 0)</code> / <code>if (q &gt; 0)</code> handle the AR and MA parts. For an MA(1), \(\hat x_{T+1} = m_1 \varepsilon_T\): the last observed residual matters for \(h = 1\); from \(h = 2\) on \(\hat x = 0\) and only the drift remains. For the pure AR rent model the residuals are not used at all (\(q = 0\)). We checked in 04 that this code gives the same forecasts as <code>predict()</code> (difference about \(10^{-13}\)).</p>"""),
+  (r"""<p>Our rent model is ARIMA(3,1,0). Would the code need to be modified for an ARIMA(0,1,1) (the headline benchmark)? What role do the residuals <code>e</code> play then?</p>""",
+   r"""<p>No: \(p\) and \(q\) are the lengths of the AR and MA coefficients of the fit, and the inner loops run over <code>seq_len(p)</code> and <code>seq_len(q)</code>, which are empty when the order is 0. For an MA(1), \(\hat x_{T+1} = m_1 \varepsilon_T\): the last observed residual matters for \(h = 1\); from \(h = 2\) on \(\hat x = 0\) and only the drift remains. For the pure AR rent model the residuals are not used at all (\(q = 0\)). We checked in 04 that this code gives the same forecasts as <code>predict()</code> (difference about \(10^{-13}\)).</p>"""),
 ])
 
 E("Forecasting", "yoy_forecast(): year-on-year inflation",
   "Consider the function that turns forecast log levels into year-on-year inflation (R/functions_forecast.R).",
-  "R/functions_forecast.R", "yoy_forecast <- function", "y_all[n + 1:h] - y_all[n + 1:h - 4]", 1, [
+  "R/functions_forecast.R", "yoy_forecast <- function", "for (j in 1:h) out[j] <- y_all[n + j] - y_all[n + j - 4]", 1, [
   (r"""<p>Explain the objective of the function.</p>""",
    r"""<p>Our target is year-on-year inflation \(\pi_{T+h} = y_{T+h} - y_{T+h-4}\) (y = 100 × log). The function appends the forecast log levels to the observed ones and subtracts, for each forecast quarter, the level four quarters earlier: observed for \(h \le 4\), forecast for \(h &gt; 4\).</p>"""),
   (r"""<p>Hypothetical: last observed \(y_{T-3..T}\) = 100.0, 100.3, 100.5, 100.6; forecasts \(\hat y_{T+1..T+5}\) = 100.9, 101.1, 101.3, 101.5, 101.8. Compute the y-y forecasts for \(h = 1, \dots, 5\).</p>""",
    r"""<p>\(h=1\): 100.9 − 100.0 = 0.9; \(h=2\): 101.1 − 100.3 = 0.8; \(h=3\): 101.3 − 100.5 = 0.8; \(h=4\): 101.5 − 100.6 = 0.9; \(h=5\): 101.8 − 100.9 = 0.9 (the comparison level is now a forecast).</p>"""),
-  (r"""<p>What does <code>n + 1:h - 4</code> evaluate to for \(n = 107\), \(h = 3\)? Careful with operator precedence.</p>""",
-   r"""<p><code>:</code> has higher precedence than <code>+</code> and <code>-</code>: <code>n + (1:3) - 4</code> = 104, 105, 106, i.e. \(T-3, T-2, T-1\) for targets \(T+1, T+2, T+3\). If R evaluated <code>(n + 1):(h - 4)</code> instead, we would get the sequence 108:−1, which is wrong.</p>"""),
+  (r"""<p>For \(n = 107\) and \(h = 3\), which positions of <code>y_all</code> does the loop subtract? In <code>aggregate_headline()</code> the same is written without a loop, <code>y[n + 1:h - 4]</code>: what does <code>n + 1:h - 4</code> evaluate to? Careful with operator precedence.</p>""",
+   r"""<p>The loop: positions 108 − 104, 109 − 105, 110 − 106. <code>:</code> has higher precedence than <code>+</code> and <code>-</code>: <code>n + (1:3) - 4</code> = 104, 105, 106, i.e. \(T-3, T-2, T-1\) for targets \(T+1, T+2, T+3\), the same positions. If R evaluated <code>(n + 1):(h - 4)</code> instead, we would get the sequence 108:−1, which is wrong.</p>"""),
   (r"""<p>Why does the y-y forecast at short horizons depend strongly on the observed data, and how does this explain the oil forecast of +17.8 % in 2026Q4 followed by a fall in 2027?</p>""",
    r"""<p>For \(h \le 4\) three of the four quarters of the y-y change are already observed. Brent and the USD rate rose in the year to 2026Q3, so oil prices are already well above their level of a year earlier: +17.8 % y/y in 2026Q4. With Brent and USD held constant, the forecast quarter-on-quarter changes are small, so once the observed increases drop out of the 4-quarter window (2027), y-y oil inflation falls back to about the trend (1.6 %). This is the main reason headline falls from 0.93 % to about 0.7 % in 2027.</p>"""),
   (r"""<p>Would the code need to be modified for monthly data?</p>""",
-   r"""<p>Yes: the lag 4 is the number of quarters in a year; with monthly data it would be 12 (<code>y_all[n + 1:h - 12]</code>) and \(y_{hist}\) must contain at least 12 observations. Better to write it with a frequency argument.</p>"""),
+   r"""<p>Yes: the lag 4 is the number of quarters in a year; with monthly data it would be 12 (<code>y_all[n + j - 12]</code>) and \(y_{hist}\) must contain at least 12 observations. Better to write it with a frequency argument.</p>"""),
 ])
 
 E("Aggregation", "aggregate_headline(): chain-linking",
   "Consider the aggregation of the four block forecasts to headline CPI (R/functions_forecast.R).",
-  "R/functions_forecast.R", "head_lev <- matrix(NA_real_, h, N)", "head_lev[j, ] <- base_head * link / sum(w)", 1, [
-  (r"""<p>Explain the objective of this loop and write the formula.</p>""",
+  "R/functions_forecast.R", "aggregate_headline <- function", "y[n + 1:h] - y[n + 1:h - 4]", 1, [
+  (r"""<p>Explain the objective of the loop over <code>j</code> and write the formula.</p>""",
    r"""<p>It computes the headline index level of each forecast quarter as the BFS does: chained every year, with the base in Q4 of the previous year (quarter containing December):</p>
 \[P^{cpi}_t = P^{cpi}_{Q4} \cdot \frac{\sum_i w_i\, P^i_t / P^i_{Q4}}{\sum_i w_i}\]
-<p>The base levels are observed if the Q4 is in the sample, and forecast otherwise (<code>match()</code> finds them in the forecast).</p>"""),
+<p><code>base</code> is the position of Q4 of the previous year in <code>dates</code>. Its levels are observed if the Q4 is in the sample, and forecast otherwise; the loop runs in date order, so a forecast Q4 is computed before it is used.</p>"""),
   (r"""<p>Hypothetical two-block economy, weights A = 60, B = 40. Observed 2026Q4: CPI = A = B = 100. Forecasts: 2027Q1 A = 101, B = 99.5; 2027Q4 A = 102, B = 99; 2028Q1 A = 103.02, B = 99.495. Compute the headline level in 2027Q1, 2027Q4 and 2028Q1.</p>""",
    r"""<p>2027Q1 (base 2026Q4): \(100 \times (60 \times 1.01 + 40 \times 0.995)/100 = 100.4\)<br>
 2027Q4 (base 2026Q4): \(100 \times (60 \times 1.02 + 40 \times 0.99)/100 = 100.8\)<br>
 2028Q1 (base 2027Q4, forecast): ratios A 103.02/102 = 1.010, B 99.495/99 = 1.005; \(100.8 \times (60 \times 1.01 + 40 \times 1.005)/100 = 100.8 \times 1.008 = 101.61\).</p>"""),
-  (r"""<p>Compute headline y-y inflation in 2028Q1 (100 × log). Which branch of the code gives the level of 2027Q1?</p>""",
-   r"""<p>\(\pi = 100 \ln(101.61/100.4) = 1.19\) %. 2027Q1 is in the forecast dates, so in the second loop <code>match()</code> finds it and <code>y_lag</code> is the forecast level (<code>y_head[k, ]</code>), not <code>hist_level()</code>.</p>"""),
+  (r"""<p>Compute headline y-y inflation in 2028Q1 (100 × log). Is the level of 2027Q1 used here observed or forecast?</p>""",
+   r"""<p>\(\pi = 100 \ln(101.61/100.4) = 1.19\) %. 2028Q1 is \(h = 5\), so <code>y[n + 5 - 4]</code> = position \(n + 1\): the forecast level of 2027Q1 computed by the loop, not an observed one.</p>"""),
   (r"""<p>Why can we not just take the weighted average of the four block y-y inflation rates? Why divide by <code>sum(w)</code>?</p>""",
    r"""<p>The CPI is a chain index: the weights apply to price changes since the previous December, and change each year. A y-y change spans two years (two baskets), and the block price levels have drifted apart since the base, so a weighted average of y-y rates is only an approximation. The chained formula reproduces the BFS method; in 04 it rebuilds published headline inflation with a mean gap of 0.016 pp. <code>sum(w)</code>: the weights are in % and may not add exactly to 100 (rounding), so we normalise.</p>"""),
-  (r"""<p>The forecasts of the blocks are in \(100 \log\). Why <code>exp(fc_y / 100)</code>, and which weights are used for 2027 and 2028?</p>""",
+  (r"""<p>The forecasts of the blocks are in \(100 \log\). Why <code>exp(fc_y[[b]] / 100)</code>, and which weights are used for 2027 and 2028?</p>""",
    r"""<p>The formula needs index levels: \(\exp(y/100)\) undoes \(y = 100\ln P\) (the forecasts include the seasonal component, so they are levels of the published, unadjusted index). The weights are those of the last observed year (2026), held fixed over the horizon (random walk on the weights).</p>"""),
 ])
 
@@ -172,13 +172,13 @@ E("Oil ECM", "fit_ecm() and the Engle-Granger steps",
    r"""<p>\(\alpha &lt; 0\): if oil products are above their long-run level, they fall back; 45 % of the gap is closed each quarter. After \(k\) quarters the gap is \((1 - 0.4507)^k\) of its initial size: \(0.5493^k = 0.5 \Rightarrow k = \ln 0.5/\ln 0.5493 = 1.16\) quarters.</p>"""),
   (r"""<p>Long run: Brent 0.424, USD 0.602, trend 0.411. Short run: \(\Delta brent_t\) 0.299. Brent rises permanently by 50 %. Compute the immediate and the long-run effect on oil product prices.</p>""",
    r"""<p>In logs × 100: \(100\ln 1.5 = 40.55\). Immediate (same quarter): \(0.299 \times 40.55 = 12.1\) %. Long run: \(0.424 \times 40.55 = 17.2\) %. The rest of the adjustment comes through \(\alpha\) over the following quarters. Elasticities below 1 because taxes and margins per litre do not move with crude.</p>"""),
-  (r"""<p>Which <code>lag()</code> is used here? What would happen if <code>stats::lag()</code> were called instead?</p>""",
-   r"""<p><code>dplyr::lag()</code> (tidyverse is loaded): it shifts the vector by one, with <code>NA</code> first. <code>stats::lag()</code> on a plain vector does not shift the values (it only changes the time attributes of a <code>ts</code>), so <code>ect_l1</code> would equal <code>ect</code>: the regression would use \(z_t\) instead of \(z_{t-1}\) and the ECM would be wrong. This is why we rely on dplyr being loaded (in <code>setup.R</code>).</p>"""),
+  (r"""<p>What does <code>lag_k()</code> do, and why do we not use R's <code>lag()</code>? Why <code>c(NA, diff(oil))</code> rather than <code>diff(oil)</code>?</p>""",
+   r"""<p><code>lag_k(x)</code> = <code>c(NA, x[1:(n - 1)])</code>: the value one quarter earlier, with <code>NA</code> first (our helper in <code>functions_data.R</code>). R's <code>stats::lag()</code> on a plain vector does not shift the values (it only changes the time attributes of a <code>ts</code>), so <code>ect_l1</code> would equal <code>ect</code> and the ECM would use \(z_t\) instead of \(z_{t-1}\). <code>c(NA, diff(oil))</code> keeps all columns of <code>sr_data</code> at length \(n\) and aligned by quarter; <code>lm()</code> drops the incomplete rows.</p>"""),
 ])
 
-E("Oil ECM", "ecm_paths(): forecasting oil products",
+E("Oil ECM", "ecm_forecast(): forecasting oil products",
   "Consider the forecast recursion of the oil ECM (R/functions_forecast.R).",
-  "R/functions_forecast.R", "out <- matrix(NA_real_, h, N)", "usd_prev   <- usd_fc[j, ]", 2, [
+  "R/functions_forecast.R", "ecm_forecast <- function", "usd_prev   <- usd_fc[j]", 2, [
   (r"""<p>Explain the three equations iterated in the loop.</p>""",
    r"""<p>(1) Short run: \(\widehat{\Delta oil}_{T+j} = c + \alpha z_{T+j-1} + \lambda_b \Delta brent_{T+j} + \lambda_s \Delta usd_{T+j} + \phi \Delta oil_{T+j-1} + \lambda_{b1} \Delta brent_{T+j-1} + \lambda_{s1} \Delta usd_{T+j-1}\). (2) Level: \(oil_{T+j} = oil_{T+j-1} + \Delta oil_{T+j}\). (3) New gap: \(z_{T+j} = oil_{T+j} - b_0 - b_1 brent_{T+j} - b_2 usd_{T+j} - \zeta (T+j)\). Then every "previous" value moves one quarter forward.</p>"""),
   (r"""<p>Hypothetical origin: \(z_T = 2.0\) (oil 2 % above equilibrium), \(\Delta oil_T = 1.5\), \(\Delta brent_T = 5.0\), \(\Delta usd_T = 0.5\); Brent and USD are random walks. With \(c = 0.355\), \(\alpha = -0.4507\), \(\phi = 0.1523\), \(\lambda_{b1} = 0.0298\), \(\lambda_{s1} = -0.0424\), compute \(\widehat{\Delta oil}_{T+1}\).</p>""",
@@ -189,15 +189,15 @@ E("Oil ECM", "ecm_paths(): forecasting oil products",
    r"""<p>Brent and USD unchanged, so \(z_{T+1} = z_T + \Delta oil_{T+1} - \zeta = 2.0 - 0.190 - 0.411 = 1.40\). The equilibrium level rises by \(\zeta\) each quarter (the code uses \(\zeta (n + j)\)): taxes and margins keep rising, so the gap closes both because oil falls and because the equilibrium moves up.</p>"""),
   (r"""<p>Where would oil inflation converge with Brent and USD constant? Why?</p>""",
    r"""<p>To the trend \(\zeta = 0.411\) % per quarter, about 1.6 % per year. In the long run the gap is constant, so \(oil\) must grow like its equilibrium, which with constant Brent and USD grows by \(\zeta\) per quarter. This is the oil inflation in our forecast after 2027.</p>"""),
-  (r"""<p>What is <code>N</code>? How is the oil scenario of 06 run with this function?</p>""",
-   r"""<p><code>N</code> = number of paths (columns of <code>shocks</code>, <code>brent_fc</code>, <code>usd_fc</code>); for the point forecast \(N = 1\) and shocks = 0. In 06, <code>brent_fc</code> = random walk + 40.55 from 2027Q1 (a 50 % jump): \(\Delta brent = 40.55\) in that quarter enters the short-run equation, and the higher Brent level raises the equilibrium. The other blocks are unchanged and the headline is re-aggregated.</p>"""),
+  (r"""<p>What are <code>brent_fc</code> and <code>usd_fc</code>? How is the oil scenario of 06 run with this function?</p>""",
+   r"""<p>The assumed log levels of Brent and CHF/USD for \(T+1..T+h\), vectors of length \(h\). For the point forecast both are <code>random_walk()</code> (last value repeated). In 06, <code>brent_fc</code> = random walk + 40.55 from 2027Q1 (a 50 % jump): \(\Delta brent = 40.55\) in that quarter enters the short-run equation, and the higher Brent level raises the equilibrium. The other blocks are unchanged and the headline is re-aggregated.</p>"""),
 ])
 
 
 # ---------------------------------------------------------------------------
 E("Evaluation", "The recursive evaluation loop (05)",
   "Consider the recursive forecasting loop of 05_evaluation.qmd.",
-  "scripts/05_evaluation.qmd", "recursive <- tibble()", "recursive <- bind_rows(recursive, rows)", 1, [
+  "scripts/05_evaluation.qmd", "recursive <- NULL", "recursive <- rbind(recursive, rows)", 1, [
   (r"""<p>Explain the objective of this loop. What kind of window is used?</p>""",
    r"""<p>Pseudo out-of-sample evaluation: at every origin \(t\) from 2012Q4 to 2026Q2 we use only data up to \(t\) (<code>hist = q[1:t, ]</code>, expanding window from 2000Q1), re-run X-13, re-estimate the four block models and the benchmarks, forecast \(h = 1..12\), and store the forecasts with the information at the origin. Comparing them later with the outcomes measures how well the whole procedure would have forecast in real time.</p>"""),
   (r"""<p>There are 55 origins. How many evaluated forecasts are there at \(h = 1\), at \(h = 12\), and in total over all horizons? (The last observation is 2026Q3.)</p>""",
@@ -239,15 +239,15 @@ E("Evaluation", "newey_west() and wald_hac()",
    r"""<p>Lag 0: \(\sum u_t^2 = 0.25 + 0.04 + 0.09 + 0.36 = 0.74\).<br>
 Lag 1 (\(w_1 = 0.5\)): \(\sum u_t u_{t-1} = (-0.2)(0.5) + (0.3)(-0.2) + (-0.6)(0.3) = -0.10 - 0.06 - 0.18 = -0.34\); term \(0.5 \times 2 \times (-0.34) = -0.34\).<br>
 \(\hat S = 0.74 - 0.34 = 0.40\); \(X'X = n = 4\): \(\hat V = 0.40/16 = 0.025\), se = 0.158. (With \(n/(n-k) = 4/3\): 0.0333, se 0.183.)</p>"""),
-  (r"""<p>What do <code>Xu</code> and <code>G</code> contain in the code?</p>""",
-   r"""<p><code>Xu</code> = each row \(x_t'\) multiplied by its residual \(u_t\). <code>t(Xu) %*% Xu</code> = \(\sum u_t^2 x_t x_t'\) (lag 0). <code>G</code> = <code>t(Xu[(j+1):n, ]) %*% Xu[1:(n-j), ]</code> = \(\sum_t u_t x_t\, u_{t-j} x_{t-j}'\); adding <code>t(G)</code> gives both cross terms.</p>"""),
+  (r"""<p>What do the two loops and the variable <code>cross</code> compute in the code?</p>""",
+   r"""<p>First loop: <code>u[t]^2 * X[t, ] %*% t(X[t, ])</code> adds \(u_t^2 x_t x_t'\) (lag 0, White). Second loop, for each lag \(j\) and \(t = j+1..n\): <code>cross</code> = \(u_t u_{t-j} x_t x_{t-j}'\), and <code>w * (cross + t(cross))</code> adds both cross terms with the Bartlett weight. <code>X[t, ] %*% t(X[t, ])</code> is a \(k \times k\) outer product.</p>"""),
   (r"""<p>In <code>wald_hac()</code>, write the statistic and explain each part of the code.</p>""",
    r"""<p>\(W = (R\hat\beta - r)'(R\hat V R')^{-1}(R\hat\beta - r) \sim \chi^2(q)\). <code>V</code> = Newey-West with \(h - 1\) lags; <code>diff</code> = \(R\hat\beta - r\); <code>solve()</code> inverts \(R\hat VR'\); df = <code>nrow(R)</code> = number of restrictions; p-value = upper tail, <code>pchisq(..., lower.tail = FALSE)</code>.</p>"""),
 ])
 
 E("Evaluation", "ljung_box() and weak_efficiency()",
   "Consider our Ljung-Box test and the weak-efficiency test (R/functions_evaluation.R).",
-  "R/functions_evaluation.R", "ljung_box <- function", "lb <- ljung_box(residuals(fit), h - 1 + lags, fitdf = h - 1)", 3, [
+  "R/functions_evaluation.R", "ljung_box <- function", "c(stat = Q, p = pchisq(Q, df = m - fitdf", 1, [
   (r"""<p>Write the Ljung-Box statistic and explain how <code>rho[k]</code> is computed.</p>""",
    r"""\[Q = T(T+2)\sum_{k=1}^{m}\frac{\hat\rho_k^2}{T-k} \sim \chi^2(m - \text{fitdf})\]
 <p><code>dev</code> = deviations from the mean; \(\hat\rho_k = \sum_{t=k+1}^{T} dev_t\, dev_{t-k} / \sum_t dev_t^2\): <code>dev[(k+1):n] * dev[1:(n-k)]</code> pairs each value with the one \(k\) periods earlier. H0: no autocorrelation up to lag \(m\).</p>"""),
@@ -259,7 +259,7 @@ E("Evaluation", "ljung_box() and weak_efficiency()",
   (r"""<p>Our result at \(h = 4\): Q = 11.74, p = 0.019. Interpret. Why can this happen in our evaluation period?</p>""",
    r"""<p>Rejected at 5 %: the 4-step errors have more autocorrelation than an MA(3), so past errors could have been used to improve the forecasts. In 2021–2023 we under-predicted inflation for many consecutive quarters (persistent misses during the surge), which creates this autocorrelation at medium horizons.</p>"""),
   (r"""<p>Where else is <code>ljung_box()</code> used, and with which <code>fitdf</code>?</p>""",
-   r"""<p>In 03 (model selection, 8 lags, <code>fitdf = p + q</code>; ECM lag choice, 8 lags), in 04 (residuals, 8 lags, <code>fitdf</code> = number of AR + MA terms; ARCH test on squared residuals, 4 lags, no correction), and in 05 (weak efficiency). It gives the same values as <code>Box.test(type = "Ljung-Box")</code>; we wrote it by hand following the course (eq. 21).</p>"""),
+   r"""<p>In 03 (model selection in <code>select_arima()</code>, 8 lags, <code>fitdf = p + q</code>; ECM lag choice, 8 lags), in 04 (residuals, 8 lags, <code>fitdf</code> = number of AR + MA terms; ARCH test on squared residuals, 4 lags, no correction), and in 05 through <code>weak_efficiency()</code> (h = 1: on the errors; h &gt; 1: on the residuals of an MA(h−1), <code>fitdf = h - 1</code>). It gives the same values as <code>Box.test(type = "Ljung-Box")</code>; we wrote it by hand following the course (eq. 21).</p>"""),
 ])
 
 E("Evaluation", "dm_test(): Diebold-Mariano",
@@ -282,7 +282,7 @@ E("Evaluation", "dm_test(): Diebold-Mariano",
 # ---------------------------------------------------------------------------
 E("Density and scenario", "The density forecast (06)",
   "Consider the density forecast of 06_forecasting.qmd.",
-  "scripts/06_forecasting.qmd", "evaluation <- read_csv(", "density$prob_negative", 0, [
+  "scripts/06_forecasting.qmd", "evaluation <- read_data(", "density$prob_negative", 0, [
   (r"""<p>Explain the objective of this code. Where do the standard deviations come from?</p>""",
    r"""<p>Out-of-sample density (course 2.5.2 II): \(\pi_{T+h} \sim N(\hat\pi_{T+h|T}, \hat\sigma_h^2)\) with \(\hat\sigma_h^2 = \frac1P\sum(e_{t+h|t} - \bar e_h)^2\), the variance of our out-of-sample errors at horizon \(h\) from 05 (<code>var_error</code> in <code>eval_absolute.csv</code>). The code builds the 5, 16, 50, 84 and 95 % quantiles and two probabilities.</p>"""),
   (r"""<p>At \(h = 4\) (2027Q3): point forecast 0.671, <code>var_error</code> = 0.928. Compute the standard deviation and the 68 % and 90 % bands.</p>""",
@@ -297,9 +297,9 @@ E("Density and scenario", "The density forecast (06)",
 
 E("Density and scenario", "The oil price scenario (06)",
   "Consider the Brent scenario of 06_forecasting.qmd.",
-  "scripts/06_forecasting.qmd", "ecm <- point$fits$ecm", "shock_pi    <- drop(aggregate_headline", 0, [
+  "scripts/06_forecasting.qmd", "ecm <- point$fits$ecm", "shock_pi    <- aggregate_headline", 0, [
   (r"""<p>Explain the objective of this code, step by step.</p>""",
-   r"""<p>Conditional forecast: headline inflation if Brent rises permanently by 50 % from 2027Q1. We take the fitted ECM and the X-13 results of the point forecast, build the Brent path (random walk plus the jump), re-forecast oil products with <code>ecm_paths()</code>, add the seasonal component back, replace the oil block in the block forecasts, and re-aggregate with the same weights. USD/CHF and the other blocks are unchanged.</p>"""),
+   r"""<p>Conditional forecast: headline inflation if Brent rises permanently by 50 % from 2027Q1. We take the fitted ECM and the X-13 results of the point forecast, build the Brent path (random walk plus the jump), re-forecast oil products with <code>ecm_forecast()</code>, add the seasonal component back, replace the oil block in the block forecasts, and re-aggregate with the same weights. USD/CHF and the other blocks are unchanged.</p>"""),
   (r"""<p>What does <code>ifelse(fc_dates &gt;= oil_shock_date, log100(1 + oil_shock_size / 100), 0)</code> give for the 12 quarters? Compute the value.</p>""",
    r"""<p>0 for 2026Q4, and \(100\ln(1.5) = 40.55\) for every quarter from 2027Q1 to 2029Q3, added to the log level of Brent: Brent is 50 % higher permanently, so \(\Delta brent = 40.55\) in 2027Q1 and 0 afterwards.</p>"""),
   (r"""<p>Oil products weigh about 2 % of the basket. With an immediate oil price rise of 12.1 % and a long-run rise of 17.2 %, give a rough estimate of the effect on headline y-y inflation in 2027.</p>""",
@@ -314,7 +314,7 @@ E("Density and scenario", "The oil price scenario (06)",
 # ---------------------------------------------------------------------------
 E("Data and seasonality", "x13_adjust(): seasonal adjustment",
   "Consider our seasonal adjustment function (R/functions_seasonal.R), used for every block in 03–06.",
-  "R/functions_seasonal.R", "x13_adjust <- function", "list(model = m", 1, [
+  "R/functions_seasonal.R", "x13_adjust <- function", "list(model = m", 3, [
   (r"""<p>Explain the objective of the function and the options passed to <code>seas()</code>.</p>""",
    r"""<p>It seasonally adjusts one quarterly price index with X-13ARIMA-SEATS and forecasts its seasonal component. <code>transform.function = "log"</code>: multiplicative model (we work in logs). <code>seats.appendfcst = "yes"</code> and <code>forecast.maxlead = h</code>: SEATS also gives the seasonal factors for the next \(h\) quarters. <code>seats.save = "s10"</code>: return the seasonal factors. Other defaults: automatic ARIMA model and outlier detection.</p>"""),
   (r"""<p>Hypothetically the index is 101.2 and the seasonal factor <code>s10</code> = 1.008. Compute <code>sf</code>, the log level \(y\) and <code>sa</code>.</p>""",
@@ -329,7 +329,7 @@ E("Data and seasonality", "x13_adjust(): seasonal adjustment",
 
 E("Data and seasonality", "Recovering the imported weight (02)",
   "Consider how we recover the imported weight before 2016 in 02_dta_cleaning.qmd.",
-  "scripts/02_dta_cleaning.qmd", "december <- cpi_index_clean %>%", "summarise(w_imported_rec", 0, [
+  "scripts/02_dta_cleaning.qmd", "december <- cpi_index_clean[month_of", "w_recovered$w_imported_rec[i] <- 100 * sum(x * y) / sum(x^2)", 1, [
   (r"""<p>Explain the objective of this code and derive the regression.</p>""",
    r"""<p>The BFS publishes the domestic and imported weights only from 2016. Within a year, with ratios to the previous December: \(r_{tot} = w\,r_{imp} + (1 - w)\,r_{dom}\). Subtracting \(r_{dom}\): \(r_{tot} - r_{dom} = w\,(r_{imp} - r_{dom})\), i.e. \(y = w\,x\). We estimate \(w\) for each year by least squares without a constant on its 12 months.</p>"""),
   (r"""<p>Hypothetically three months: \(x\) = 0.010, 0.020, 0.030 and \(y\) = 0.0026, 0.0050, 0.0076. Compute \(\hat w\) (in %).</p>""",
@@ -344,15 +344,15 @@ E("Data and seasonality", "Recovering the imported weight (02)",
 
 E("Data and seasonality", "seasonal_test(): testing for seasonality",
   "Consider our seasonality test (R/functions_seasonal.R), run in 03, section 3.1.",
-  "R/functions_seasonal.R", "seasonal_test <- function", "r2      =", 1, [
+  "R/functions_seasonal.R", "seasonal_test <- function", "data.frame(f_stat = round", 1, [
   (r"""<p>Explain the objective of the function. Write the regression and H0.</p>""",
-   r"""<p>It tests whether mean quarter-on-quarter inflation differs by quarter. \(\pi^{qoq}_t = c + \gamma_2 Q2_t + \gamma_3 Q3_t + \gamma_4 Q4_t + u_t\) (<code>factor(quarter(date))</code>, Q1 is the reference). H0: \(\gamma_2 = \gamma_3 = \gamma_4 = 0\), F-test.</p>"""),
+   r"""<p>It tests whether mean quarter-on-quarter inflation differs by quarter. \(\pi^{qoq}_t = c + \gamma_2 Q2_t + \gamma_3 Q3_t + \gamma_4 Q4_t + u_t\) (dummies <code>q2</code>, <code>q3</code>, <code>q4</code> built from <code>quarter_of(date)</code>, Q1 is the reference). H0: \(\gamma_2 = \gamma_3 = \gamma_4 = 0\), F-test.</p>"""),
   (r"""<p>On 2000Q1–2026Q3 there are 107 observations. What are the degrees of freedom of the F statistic? 5 % critical value ≈ 2.69.</p>""",
    r"""<p>Numerator: 3 restrictions; denominator: \(107 - 4 = 103\) (4 estimated coefficients). \(F(3, 103)\).</p>"""),
   (r"""<p>Imported goods: \(R^2 = 0.67\). Compute the F statistic from \(R^2\) and conclude.</p>""",
    r"""<p>\(F = \frac{R^2/3}{(1 - R^2)/103} = \frac{0.2233}{0.0032} = 69.7\), far above 2.69: strong seasonality; quarters explain two thirds of q-o-q imported inflation (January and July sales).</p>"""),
-  (r"""<p>How do you read <code>pf(f[["value"]], f[["numdf"]], f[["dendf"]], lower.tail = FALSE)</code>?</p>""",
-   r"""<p>The p-value: probability that an \(F(3, 103)\) variable exceeds the observed statistic, the upper tail of the F distribution. <code>summary(fit)$fstatistic</code> gives the value and the two degrees of freedom.</p>"""),
+  (r"""<p>How do you read <code>pf(f_stat, 3, n - 4, lower.tail = FALSE)</code>? Why can the F statistic be computed from \(R^2\) alone?</p>""",
+   r"""<p>The p-value: probability that an \(F(3, 103)\) variable exceeds the observed statistic, the upper tail of the F distribution. Under H0 the restricted model is a constant only, whose residual sum of squares is the total sum of squares; so \(F = \frac{(TSS - RSS)/3}{RSS/(n-4)} = \frac{R^2/3}{(1-R^2)/(n-4)}\). It equals the F statistic printed by <code>summary(fit)</code>.</p>"""),
   (r"""<p>Rents: p = 0.59. Oil: p = 0.01 with \(R^2 = 0.10\). What did we conclude, and what did X-13 do with each?</p>""",
    r"""<p>Rents: no seasonality; X-13 also finds none and leaves the series unadjusted. Oil: statistically significant but small (10 % of the variance); X-13 removes a small seasonal component, and the volatility barely changes (sd 6.54 → 6.17), because it comes from crude prices, not seasonality.</p>"""),
 ])
