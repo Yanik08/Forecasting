@@ -9,9 +9,11 @@
 source(here::here("R", "setup.R"))
 
 # 02-06 are notebooks: run_notebook() extracts their R code with
-# knitr::purl() and runs it
+# knitr::purl() and runs it. print.eval = TRUE prints every result, as in
+# the notebooks, so the ggplot charts and the tables are shown too.
 run_notebook <- function(file) {
-  source(knitr::purl(here("scripts", file), output = tempfile(fileext = ".R"), quiet = TRUE))
+  source(knitr::purl(here("scripts", file), output = tempfile(fileext = ".R"), quiet = TRUE),
+         print.eval = TRUE)
 }
 
 # TRUE: re-run 01 and 02 (data/processed/ is committed, so FALSE is enough
