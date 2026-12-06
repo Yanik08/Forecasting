@@ -126,7 +126,7 @@ Cleans each series, builds the two blocks the BFS does not publish (imported exc
 
 ### 4.5 `05_evaluation.qmd`
 
-1.  Recursive forecasts: at every origin from 2012Q4 to 2026Q2, X-13 and all models are re-run on the data up to that origin (expanding window, revised data) and forecast 1–12 quarters ahead; benchmarks are ARIMA(0,1,1) and AR(1) on headline CPI, random walk and the historical mean. 2. Spaghetti chart. 3. Absolute standards: Mincer-Zarnowitz, unbiasedness, strong and weak efficiency. 4. Relative standards: MSFE and MAFE ratios, Diebold-Mariano.
+1.  Recursive forecasts: at every origin from 2012Q4 to 2026Q2, X-13 and all models are re-run on the data up to that origin (expanding window, revised data) and forecast 1–12 quarters ahead; benchmarks are the AR(1) on headline CPI, the random walk and the historical mean. 2. Spaghetti chart. 3. Absolute standards: Mincer-Zarnowitz, unbiasedness, strong and weak efficiency. 4. Relative standards: MSFE and MAFE ratios, Diebold-Mariano.
 
 ### 4.6 `06_forecasting.qmd`
 
