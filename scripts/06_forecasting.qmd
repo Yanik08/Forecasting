@@ -150,25 +150,40 @@ start   <- data.frame(date = last$date, point = last$pi_cpi, q5 = last$pi_cpi,
                       q95 = last$pi_cpi, oil_shock = last$pi_cpi, shock_effect_pp = 0)
 fan <- rbind(start, forecast_headline)
 
+# Drawn for a small format (half a page in the non-technical report): a
+# legend instead of a subtitle, few axis labels, saved at its printed size.
+# The three lines share one legend (colour and line type by series).
+scenario <- paste0("Brent +", oil_shock_size, "% from ", format(oil_shock_date, "%Y"),
+                   "Q", quarter_of(oil_shock_date))
+series   <- c("Observed", "Forecast", scenario)
+
 fan_chart <- ggplot(fan, aes(date)) +
   annotate("rect", xmin = min(history$date), xmax = max(fan$date),
            ymin = 0, ymax = 2, fill = "grey92") +                       # SNB range
+  annotate("text", x = min(history$date), y = 1.8, label = "SNB range 0-2%",
+           hjust = 0, size = 2.4, colour = "grey40") +
   geom_ribbon(aes(ymin = q5, ymax = q95), fill = "#2b6cb0", alpha = 0.18) +   # 90%
   geom_ribbon(aes(ymin = q16, ymax = q84), fill = "#2b6cb0", alpha = 0.30) +  # 68%
-  geom_line(aes(y = point), colour = "#2b6cb0", linewidth = 1) +
-  geom_line(aes(y = oil_shock), colour = "#c05621", linewidth = 0.8, linetype = "dashed") +
-  geom_line(data = history, aes(date, pi_cpi), colour = "black", linewidth = 0.9) +
-  labs(title = "Swiss CPI inflation forecast, 2026Q4-2029Q3",
-       subtitle = paste0("Blue: point forecast with 68% and 90% bands. Orange dashed: Brent +",
-                         oil_shock_size, "% from ", format(oil_shock_date, "%Y"), "Q",
-                         quarter_of(oil_shock_date), ". Grey area: SNB range 0-2%."),
-       x = NULL, y = "Year-on-year inflation, %",
-       caption = "Source: BFS, EIA, Eurostat, SNB; own calculations.") +
-  theme_minimal(base_size = 11)
+  geom_line(data = history, aes(date, pi_cpi, colour = "Observed", linetype = "Observed"),
+            linewidth = 0.6) +
+  geom_line(aes(y = point, colour = "Forecast", linetype = "Forecast"), linewidth = 0.7) +
+  geom_line(aes(y = oil_shock, colour = scenario, linetype = scenario), linewidth = 0.5) +
+  scale_colour_manual(values = setNames(c("black", "#2b6cb0", "#c05621"), series),
+                      breaks = series) +
+  scale_linetype_manual(values = setNames(c("solid", "solid", "dashed"), series),
+                        breaks = series) +
+  scale_x_date(date_breaks = "2 years", date_labels = "%Y") +
+  labs(title = "Year-on-year change in the Swiss CPI in percent",
+       x = NULL, y = NULL, colour = NULL, linetype = NULL,
+       caption = "Y-o-y inflation in %. Bands: 68% and 90%. Source: BFS; own calculations.") +
+  theme_minimal(base_size = 8) +
+  theme(legend.position = "bottom", panel.grid.minor = element_blank(),
+        plot.title = element_text(size = 8, face = "bold"),
+        plot.caption = element_text(size = 6, colour = "grey40"))
 
 fan_chart
 ggsave(file.path(figures_dir, "fan_chart_headline.png"), fan_chart,
-       width = 9, height = 5, dpi = 300, bg = "white")
+       width = 8.6, height = 6.8, units = "cm", dpi = 300, bg = "white")
 ```
 
 The fan chart summarises the forecast: after the 2021–2023 surge and the return close to zero in 2025, headline inflation is expected to stay low, around 0.7–0.9 %, within the SNB range. The bands, as wide as our past forecast errors, show that both a return to negative inflation and, less likely, inflation above 2 % are possible over the horizon.
@@ -200,21 +215,26 @@ contributions_chart <- ggplot() +
   annotate("rect", xmin = min(fc_dates) - 45, xmax = max(fc_dates) + 45,
            ymin = -Inf, ymax = Inf, fill = "grey94") +                  # forecast period
   geom_col(data = contributions, aes(date, contribution, fill = block), width = 80) +
-  geom_line(data = headline_path, aes(date, pi), colour = "black", linewidth = 0.9) +
+  geom_line(data = headline_path, aes(date, pi), colour = "black", linewidth = 0.6) +
   geom_hline(yintercept = 0, colour = "grey40", linewidth = 0.3) +
-  annotate("text", x = min(fc_dates) - 15, y = 3.3, label = "Forecast", hjust = 0, size = 3.5) +
+  annotate("text", x = min(fc_dates) - 15, y = 3.3, label = "Forecast", hjust = 0,
+           size = 2.4, colour = "grey40") +
   scale_fill_manual(values = c("Oil products" = "#c05621", "Rents" = "#2f855a",
                                "Imported goods excl. oil" = "#805ad5",
                                "Domestic goods excl. rents" = "#2b6cb0"),
                     breaks = unname(block_labels)) +
-  labs(title = "What drives Swiss inflation",
-       subtitle = "Contribution of each group of goods to headline inflation, in percentage points. Black line: headline inflation (y-o-y, %)",
-       x = NULL, y = "pp", fill = NULL,
-       caption = "Contribution = weight in the CPI basket x inflation of the group. Source: BFS; own calculations.") +
-  theme_minimal(base_size = 11) +
-  theme(legend.position = "bottom")
+  scale_x_date(date_breaks = "2 years", date_labels = "%Y") +
+  guides(fill = guide_legend(nrow = 2)) +
+  labs(title = "Contributions of the CPI components in percentage points",
+       x = NULL, y = NULL, fill = NULL,
+       caption = "In pp; black line: headline inflation (y-o-y, %). Source: BFS; own calculations.") +
+  theme_minimal(base_size = 8) +                       # small format, as the fan chart
+  theme(legend.position = "bottom", legend.key.size = unit(3, "mm"),
+        panel.grid.minor = element_blank(),
+        plot.title = element_text(size = 8, face = "bold"),
+        plot.caption = element_text(size = 6, colour = "grey40"))
 
 contributions_chart
 ggsave(file.path(figures_dir, "contributions_headline.png"), contributions_chart,
-       width = 9, height = 5, dpi = 300, bg = "white")
+       width = 8.6, height = 6.8, units = "cm", dpi = 300, bg = "white")
 ```
