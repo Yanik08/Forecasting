@@ -39,9 +39,7 @@ tail(unemployed)
 
 ```{r}
 # BFS publishes "imported products" and "domestic products", but not imported
-# excl. oil or domestic excl. rents. We construct these ourselves below:
-# imported - petroleum and domestic - rents (all petroleum products count as
-# imported and all rents as domestic).
+# excl. oil or domestic excl. rents. We construct these ourselves
 
 # Keep the total and the 4 aggregates needed for the blocks, one column each
 series_codes <- c("100_100"  = "cpi_total",
@@ -92,10 +90,10 @@ policy_rate_clean <- data.frame(date        = x$date,
                                 policy_rate = ifelse(is.na(x$LZ), (x$UG0 + x$OG0) / 2, x$LZ),
                                 source      = ifelse(is.na(x$LZ), "midpoint UG0/OG0", "LZ"))
 
-# Check: no missing values, no duplicated or missing months
+# Check no missing values, no duplicated or missing months
 check_series(policy_rate_clean[, c("date", "policy_rate")])
 
-# Check: no jump at the switch (May -> June 2019)
+# Check no jump at the switch
 policy_rate_clean[policy_rate_clean$date >= as.Date("2019-04-01") &
                   policy_rate_clean$date <= as.Date("2019-07-01"), ]
 

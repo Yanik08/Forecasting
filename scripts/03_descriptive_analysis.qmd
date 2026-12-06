@@ -293,11 +293,10 @@ sample_2000$y_brent_chf <- log100(sample_2000$brent_chf)
 test_vars <- c("sa_oil", "sa_rent", "sa_imp_xoil", "sa_dom_xrent",
                "y_brent", "y_usd", "y_brent_chf")
 
-# ADF:  H0 = unit root (non-stationary). Reject if stat < 5% critical value.
-# KPSS: H0 = stationary.                 Reject if stat > 5% critical value.
-# Levels: with constant and trend. First differences: with constant only.
-# ADF lags chosen by BIC (max 4 = one year). Tests and critical values from
-# the urca package.
+
+# ADF lags chosen by BIC (max 4 = one year)
+kpss_p <- function(test) approx(test@cval[1, ], c(0.10, 0.05, 0.025, 0.01), test@teststat, rule = 2)$y
+
 unit_roots <- NULL
 for (v in test_vars) {
   x      <- sample_2000[[v]]
@@ -306,23 +305,20 @@ for (v in test_vars) {
   kpss_l <- urca::ur.kpss(x,       type = "tau")
   kpss_d <- urca::ur.kpss(diff(x), type = "mu")
   unit_roots <- rbind(unit_roots, data.frame(
-    series     = v,
-    adf_level  = adf_l@teststat[1], adf_level_cv5  = adf_l@cval[1, "5pct"],
-    kpss_level = kpss_l@teststat,   kpss_level_cv5 = kpss_l@cval[1, "5pct"],
-    adf_diff   = adf_d@teststat[1], adf_diff_cv5   = adf_d@cval[1, "5pct"],
-    kpss_diff  = kpss_d@teststat,   kpss_diff_cv5  = kpss_d@cval[1, "5pct"]))
+    series       = v,
+    adf_p_level  = urca::punitroot(adf_l@teststat[1], N = length(x), trend = "ct"),
+    kpss_p_level = kpss_p(kpss_l),
+    adf_p_diff   = urca::punitroot(adf_d@teststat[1], N = length(x) - 1, trend = "c"),
+    kpss_p_diff  = kpss_p(kpss_d)))
 }
-unit_roots$level_stationary <- unit_roots$adf_level < unit_roots$adf_level_cv5 &
-                               unit_roots$kpss_level < unit_roots$kpss_level_cv5
-unit_roots$diff_stationary  <- unit_roots$adf_diff < unit_roots$adf_diff_cv5 &
-                               unit_roots$kpss_diff < unit_roots$kpss_diff_cv5
-unit_roots[, 2:9] <- round(unit_roots[, 2:9], 2)
+unit_roots$order <- ifelse(unit_roots$adf_p_level > 0.05 & unit_roots$kpss_p_level < 0.05 &
+                           unit_roots$adf_p_diff  < 0.05 & unit_roots$kpss_p_diff  > 0.05,
+                           "I(1)", "check")
+unit_roots[, 2:5] <- round(unit_roots[, 2:5], 3)
 unit_roots
 ```
 
-All series are I(1): both tests find a unit root in levels (ADF does not reject, KPSS rejects) and stationarity in first differences (ADF between −3.56 and −7.76, against a critical value of −2.88). We therefore use d = 1 for the three ARIMA blocks, i.e. we model quarterly inflation rather than the price level, as is standard for price indices.
-
-Since oil products, Brent and the exchange rate are all I(1), we can test whether they are cointegrated, which is the condition for the ECM (section 6).
+All series are I(1): both tests find a unit root in levels (ADF does not reject, KPSS rejects) and stationarity in first differences. We therefore use d = 1 for the three ARIMA blocks, i.e. we model quarterly inflation rather than the price level, as is standard for price indices.
 
 # 5. Model selection: ARIMA blocks
 
@@ -330,13 +326,6 @@ Since oil products, Brent and the exchange rate are all I(1), we can test whethe
 # The three ARIMA blocks: adjusted log levels
 arima_vars <- c(rent = "sa_rent", imp_xoil = "sa_imp_xoil", dom_xrent = "sa_dom_xrent")
 
-# Dummies of each block, with their dates from R/setup.R:
-#   - strong_franc: the strong-franc period 2009Q1-2016Q4 (imported goods);
-#   - outlier_...:  one quarter, where X-13 detects a level shift
-#     (section 3.2). Outliers are handled with dummy variables.
-# Each dummy enters in levels as the cumulated dummy (cumsum), so that after
-# differencing it is D_t = 1 in its period and 0 outside:
-#   diff(y)_t = mu + sum_k delta_k * D_kt + ARMA.
 # We also keep a version without the one-quarter outlier dummies, to show
 # what they change.
 block_dummies            <- list()
@@ -452,6 +441,57 @@ Their coefficients and residual checks are in `04_model_estimation.qmd`, section
 **External drivers.** Each block has one economic driver, entered with lagged values only, so that it is known at the forecast origin for the first quarters. Swiss rents are legally tied to the mortgage rate (Art. 13 VMWG), imported consumer goods come mostly from the euro area, and domestic prices follow euro-area inflation through imported inputs, wages and price-setting. For every block, BIC prefers the model with the driver to the best model without it (second table): −58.1 against −31.9 for rents, 170.2 against 170.4 for imported goods, −85.6 against −80.7 for domestic goods. The gain is small for imported goods, because the strong-franc dummies already capture the largest movements of the exchange rate. The ARMA orders are the same with and without the drivers.
 
 **Outlier dummies.** Without them, normality of the residuals is rejected for the three blocks (Jarque-Bera p ≤ 0.02, third table). In each block it comes from one extreme quarter, where X-13 detects a level shift independently of our models (section 3.2): 2000Q4 for rents, 2011Q4 for imported goods, 2023Q1 for domestic goods. Each model includes an impulse dummy for that quarter: one quarter in growth, a permanent level shift in levels, and zero in the forecast. The drivers do not replace the dummies: with the drivers, the dummies still lower the BIC in every block. With the dummies, normality is no longer rejected for imported goods (Jarque-Bera p = 0.43) and is at the limit for rents and domestic goods (p = 0.049 and 0.037), against p ≤ 0.004 without them. The BIC gains of the dummies are partly mechanical, as a dummy on an extreme quarter always improves the in-sample fit; the reason for the dummies is the normality of the residuals.
+
+**Other drivers.** We also tested real GDP, registered unemployment and the SNB policy rate as additional drivers. Each is added to the chosen model of each block, as its change over the previous four quarters, on the same sample (2001Q1–2026Q2) with and without it.
+
+```{r other tested drivers (deleted due to low statistical relevance)}
+# Other candidate drivers, added to the chosen model of each block: real GDP,
+# registered unemployment and the SNB policy rate (cleaned in 02). Each enters
+# like euro-area inflation for domestic goods: its change over the four
+# previous quarters, one coefficient (sum4), which also removes the
+# seasonality of unemployment. With and without the candidate, the models are
+# estimated on the same sample: from 2001Q1 (the policy rate starts in 2000)
+# to the last quarter with all three candidates.
+candidates <- list(
+  gdp         = read_data(file.path(processed_dir, "gdp_clean.csv"))[, c("date", "gdp_real")],
+  unemployed  = read_data(file.path(processed_dir, "unemployed_clean.csv")),
+  policy_rate = read_data(file.path(processed_dir, "policy_rate_clean.csv")))
+cand_data <- sample_2000[sample_2000$date >= as.Date("2001-01-01"), ]
+for (v in names(candidates)) {
+  x <- candidates[[v]]
+  x <- if (v == "gdp") data.frame(date = x$date, value = x[[2]])   # already quarterly
+       else to_quarterly(x$date, x[[2]])                    # monthly -> quarterly mean
+  if (v != "policy_rate") x$value <- log100(x$value)         # GDP, unemployment in logs
+  x <- merge(data.frame(date = sample_2000$date), x, all = TRUE)  # quarters up to 2026Q3
+  x[[v]] <- 0
+  for (k in 1:4) x[[v]] <- x[[v]] + lag_k(x$value, k)        # sum of lags 1-4 (levels)
+  cand_data <- merge(cand_data, x[, c("date", v)], by = "date", all.x = TRUE)
+}
+
+cand_data <- cand_data[complete.cases(cand_data[, names(candidates)]), ]
+range(cand_data$date)
+
+other_drivers <- NULL
+for (b in names(arima_vars)) {
+  row <- best[best$block == blocks[[b]], ]
+  X   <- make_xreg(cand_data, block_dummies[[b]], block_driver[[b]], row$driver)
+  X   <- X[, apply(X, 2, function(x) length(unique(x)) > 1), drop = FALSE]  # drop the 2000Q4
+  y   <- cand_data[[arima_vars[[b]]]]                         # dummy, constant from 2001
+  for (v in c("none", names(candidates))) {
+    Xv  <- if (v == "none") X else cbind(X, cand_data[, v, drop = FALSE])
+    fit <- arima_drift(y, row$p, row$q, Xv)
+    k   <- length(fit$coef) + 1
+    t   <- if (v == "none") NA else fit$coef[[v]] / sqrt(fit$var.coef[v, v])
+    other_drivers <- rbind(other_drivers, data.frame(
+      block = blocks[[b]], added = v, coef = if (v == "none") NA else fit$coef[[v]],
+      t_stat = t, bic = -2 * fit$loglik + k * log(fit$nobs)))
+  }
+}
+other_drivers[, 3:5] <- round(other_drivers[, 3:5], 3)
+other_drivers
+```
+
+None of them improves the models: the BIC rises in all nine cases (by 1.9 to 4.5), and no coefficient is significant at the 5% level (|t| ≤ 1.75). The domestic cycle and monetary policy add no information once the block's own driver and its ARMA dynamics are in the model, so we keep one driver per block.
 
 # 6. Model selection: oil products
 
