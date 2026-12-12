@@ -444,7 +444,7 @@ Their coefficients and residual checks are in `04_model_estimation.qmd`, section
 
 **Other drivers.** We also tested real GDP, registered unemployment and the SNB policy rate as additional drivers. Each is added to the chosen model of each block, as its change over the previous four quarters, on the same sample (2001Q1–2026Q2) with and without it.
 
-```{r other tested drivers (deleted due to low statistical relevance)}
+```{r other-tested-drivers}
 # Other candidate drivers, added to the chosen model of each block: real GDP,
 # registered unemployment and the SNB policy rate (cleaned in 02). Each enters
 # like euro-area inflation for domestic goods: its change over the four

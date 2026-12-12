@@ -1,19 +1,19 @@
 ---
-title: "Data_Cleaning_and_Preprocessing"
-format: html
+title: "Data Cleaning and Preprocessing"
+format:
+  html:
+    embed-resources: true
 editor: visual
 ---
 
-# Data Cleaning and preprocessing
+# Data Cleaning and Preprocessing
 
 ```{r setup}
 # Packages, functions and settings are loaded by 01, which reads the raw data
 source(here::here("scripts", "01_load_data.R"))
 ```
 
-In this quarto doc. we will be cleaning each data separately and turning them each into quartlery data.
-
-We will be looking at each data one by one, cleaning and turning into quarterly data all at once
+Each raw dataset is cleaned separately and converted to quarterly frequency. The sections below go through each series in turn.
 
 Before anything, we want to look at how the data is organised:
 
@@ -60,8 +60,6 @@ write_data(cpi_index_clean, file.path(processed_dir, "cpi_index_clean.csv"))
 # Rents
 
 ### Data analysis
-
-Q FOR PROF: different datasets are parted differently, in the sense that some have trimestrial data, some other frequency, and even when the frequency is the same, some do not have the same months. What is the solution? fix one order and adopt for everyone, reporting data from previous months in the case it does not have any?
 
 ```{r}
 # Evidence: share of years in which the rent index changes, by calendar month
