@@ -1,0 +1,124 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[a4paper,left=2cm,right=2cm,top=1.6cm,bottom=1.6cm]{geometry}
+% Times for the text, Helvetica (Arial-like) for headings; compiles with pdfLaTeX
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\renewcommand{\rmdefault}{ptm}
+\usepackage[scaled=0.92]{helvet}
+\usepackage{graphicx}
+% figures of the code (figures/); on Overleaf, upload the two PNGs next to this file
+\graphicspath{{../../figures/}{./}}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4.5pt}
+\linespread{1.04}
+
+% Section headings: Arial, bold
+\newcommand{\heading}[1]{\vspace{5pt}{\sffamily\bfseries\large #1}\par\vspace{1pt}}
+\newcommand{\subheading}[1]{\vspace{2pt}{\sffamily\bfseries\small #1}\par}
+% Figure and table titles, in the style of the SNB
+\newcommand{\figtitle}[2]{{\color{black}\rule{1.6cm}{2pt}}\par\vspace{2pt}
+  {\sffamily\bfseries\scriptsize\MakeUppercase{#1}}\par
+  {\raggedright\sffamily\scriptsize #2\par}\vspace{1pt}}
+\newcommand{\figsource}[1]{{\sffamily\tiny Source: #1}}
+
+\makeatletter
+\def\@oddhead{}
+\def\@oddfoot{\sffamily\scriptsize Forecasting and Analysis Switzerland \textbar{} Inflation outlook, December 2026\hfill Page \thepage/2}
+\makeatother
+
+\begin{document}
+
+% Header ---------------------------------------------------------------------
+{\sffamily
+\begin{tabularx}{\textwidth}{@{}X r@{}}
+\textbf{Forecasting and Analysis Switzerland} & Note to the Governing Board\\
+{\footnotesize Y.\ Bittel, M.\ Sinishta, E.\ Weihs} & {\footnotesize Lausanne, 16 December 2026}\\
+\end{tabularx}}
+
+\vspace{8pt}
+\rule{2cm}{2.5pt}\par\vspace{3pt}
+{\sffamily\bfseries\LARGE Swiss inflation outlook 2026--2029}\par\vspace{2pt}
+{\sffamily\large Higher oil prices lift inflation only temporarily; price stability is not at risk}
+\vspace{6pt}
+
+% Summary --------------------------------------------------------------------
+\textit{\textbf{Swiss inflation has picked up in 2026, but the increase is due almost entirely to oil prices.}
+Headline CPI inflation rose from close to zero at the end of 2025 to 0.7\% in the third quarter of 2026, as the price of Brent crude climbed above 100 USD per barrel. Excluding petroleum products, inflation remains very low: prices of imported goods are still falling after the appreciation of the franc in 2025, prices of domestic goods and services are almost stable, and rent increases are slowing after two cuts in the mortgage reference rate.}
+
+\textit{\textbf{We expect inflation to peak at 0.9\% around the turn of the year and to settle at about 0.7\% from mid-2027 until the end of our horizon in 2029Q3.}
+The contribution of oil disappears in the course of 2027, and inflation is then driven by domestic prices and rents. Inflation is likely to remain within the 0–2\% range, but it is more likely to fall below 0\% than to rise above 2\%: for 2028, we estimate a probability of about 27\% that inflation turns negative, against 13\% that it exceeds 2\%. In our view, the oil price shock does not call for a tightening of monetary policy: its effect on inflation is temporary, and since negative inflation is more likely than inflation above 2\%, a higher policy rate would mainly increase the risk of negative inflation.}
+
+% 1. Latest developments ------------------------------------------------------
+\heading{1\quad Latest developments}
+
+\textbf{Energy prices have raised inflation abroad, while underlying inflation among Switzerland's main trading partners has remained stable.}
+The Brent price rose from about 65 USD per barrel at the end of 2025 to 117 USD in April 2026 and to 124 USD in October, before falling back to 96 USD in November. Euro-area headline inflation increased from 1.7\% in January to 4.0\% in October, driven by energy prices (fuels, but also gas and electricity). Inflation excluding energy, however, has stayed between 2.1\% and 2.4\% throughout the year. The energy shock has therefore not spread to a broad range of goods and services abroad, and the ECB has kept its deposit rate at 2.25\%.
+
+\textbf{The Swiss economy has regained momentum, while the franc remains strong.}
+After stagnating in 2025, real GDP grew by 1.5\% in the second quarter of 2026 compared with the previous quarter, and by 2.1\% year on year. The franc has appreciated by about 10\% against the US dollar since early 2025 and reached a record high against the euro in March 2026 (0.91 CHF per EUR), before easing slightly to 0.94 in September. The exchange rate matters for Swiss prices because imports are paid in foreign currency. Since oil is priced in dollars, the appreciation of the franc against the dollar in 2025 deepened the fall in the franc price of oil. In 2026, however, the franc has been broadly stable against the dollar, so the rise in Brent has passed almost fully into francs (+42\% year on year in 2026Q3).
+
+\textbf{The rise in Swiss inflation reflects oil prices; the other components point to weak price pressure.}
+In 2026Q3, petroleum products were 23\% more expensive than a year earlier. With a weight of only 2\% in the basket, they nevertheless contributed 0.5 percentage points to headline inflation of 0.7\% (Figure~2). Imported goods excluding oil were 1.1\% cheaper than a year ago and lowered inflation by 0.2 points. Domestic goods and services excluding rents, which make up 59\% of the basket, rose by only 0.3\%. Rent inflation fell from 3.3\% in early 2025 to 1.5\%, because the mortgage reference rate, to which Swiss rents are legally linked, was cut in two steps in 2025, from 1.75\% to 1.50\% in March and to 1.25\% in September.
+
+% 2. Forecast -----------------------------------------------------------------
+\heading{2\quad Inflation forecast}
+
+\textbf{Inflation should remain low over the whole horizon, as the temporary oil effect gives way to moderate domestic price pressure.}
+ We expect headline inflation to peak at 0.9\% at the turn of the year and to ease to about 0.7\% from mid-2027. In annual averages, inflation is 0.6\% in 2026, 0.8\% in 2027 and 0.7\% in 2028 and 2029 (Table 1). We forecast the four main components of the CPI separately, each with its own economic drivers. Since oil prices, exchange rates and interest rates are hard to predict, we assume that the Brent price, the dollar exchange rate and the mortgage reference rate remain at their latest levels.
+
+\textbf{The oil effect fades in 2027, because inflation measures the change in prices, not their level.}
+If Brent remains at its current level, fuel and heating oil prices stop rising. Their annual rate of change then falls from 18\% in 2026Q4 to about $-$4\% in 2027Q3, once the comparison is made with the high prices of 2026. The contribution of oil to headline inflation drops from 0.4 points at the end of 2026 to around zero, which explains the decline of inflation in 2027 (Figure~2).
+
+\textbf{From 2027, domestic prices and rents determine the level of inflation.}
+Inflation of domestic goods and services rises gradually from 0.3\% to about 0.7\% at the end of 2027 and then settles at about 0.6\%. Swiss firms buy many of their inputs in the euro area and compete with euro-area producers, so domestic inflation has historically followed euro-area inflation with a lag of up to a year. The rise of euro-area inflation to about 3\% in 2026 therefore lifts domestic inflation in 2027, and the effect fades as euro-area inflation returns to its long-run average of about 2\%. Rents increase by 1.6--1.8\% per year: with the reference rate unchanged, only their trend increase remains. Imported goods excluding oil remain close to 0\%, since we assume that, as on average since 2000, the appreciation of the franc offsets the rise of goods prices in the euro area. Domestic goods and rents each contribute about 0.3 points, which brings headline inflation to about 0.7\%.
+
+\begin{minipage}[t]{0.485\textwidth}
+\figtitle{Figure 1}{}
+\includegraphics[width=\textwidth]{fan_chart_headline.png}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.485\textwidth}
+\figtitle{Figure 2}{}
+\includegraphics[width=\textwidth]{contributions_headline.png}
+\end{minipage}
+\vspace{2pt}
+
+\textbf{The uncertainty around the forecast is large, and the risks lie mainly below the price stability range.}
+The probability bands in Figure~1 are based on the errors our forecasting approach would have made over 2012--2026. Over this period, the forecasts were unbiased and more accurate than simple statistical benchmarks, but they did not anticipate the inflation surge of 2022. The bands are therefore wide: from 2028, inflation lies within the 0--2\% range with a probability of about 60\%. The remaining risk is asymmetric, with a 27\% probability of negative inflation against 13\% for inflation above 2\%, because our central forecast is closer to the lower bound of the range.
+
+\textbf{A further rise in oil prices would raise inflation only temporarily.}
+In a scenario where Brent is 50\% more expensive from 2027Q1 (about 145 USD per barrel), inflation would be at most 0.4 points higher during 2027 and would peak at 1.2\%. In 2028, inflation would return to the baseline, because the oil price would stop rising. In the short term, oil is an upside risk: Brent averaged about 110 USD in October and November, above the third-quarter level assumed in our forecast, which could lift inflation in 2026Q4 slightly above 0.9\%.
+
+% 3. Policy implications ------------------------------------------------------
+\heading{3\quad Policy implications}
+
+\textbf{The current oil price shock does not justify an increase in the SNB policy rate.}
+First, the shock is temporary: its effect on inflation disappears in 2027, before a rate increase would fully affect prices. Second, there is no sign that the oil shock is spreading to other prices: domestic inflation is 0.3\% and euro-area inflation excluding energy is stable. Third, negative inflation is more likely than inflation above 2\%. A higher policy rate would strengthen the franc further, lower import prices and raise the probability of negative inflation. It would also raise mortgage rates and, through the reference rate, rents, which make up almost a fifth of the basket.
+
+\textbf{We recommend keeping the policy rate at 0\% and monitoring domestic prices closely.}
+A reassessment would be warranted if inflation of domestic goods and services rose clearly above our forecast path, or if euro-area inflation excluding energy picked up, since these would signal that the oil shock is spreading to the broader economy.
+
+\vspace{3pt}
+\begin{minipage}{\textwidth}
+\figtitle{Table 1: Inflation forecast at a glance}{Annual averages, year-on-year change in percent (2025 observed; 2029: Q1--Q3)}
+\vspace{1pt}
+{\sffamily\scriptsize
+\begin{tabularx}{\textwidth}{@{}X r r r r r r@{}}
+\toprule
+ & Weight (\%) & 2025 & 2026 & 2027 & 2028 & 2029\\
+\midrule
+\textbf{Headline inflation} & 100.0 & \textbf{0.2} & \textbf{0.6} & \textbf{0.8} & \textbf{0.7} & \textbf{0.7}\\
+Oil products & 2.1 & $-$6.0 & 13.8 & 1.6 & 1.1 & 1.7\\
+Rents & 18.9 & 2.5 & 1.5 & 1.8 & 1.7 & 1.6\\
+Imported goods excl.\ oil & 20.1 & $-$1.1 & $-$0.8 & $-$0.1 & 0.0 & 0.0\\
+Domestic goods and services excl.\ rents & 59.0 & 0.1 & 0.3 & 0.7 & 0.6 & 0.6\\
+\midrule
+Probability of inflation within 0--2\% (Q4; 2029: Q3) & & & $>$99\% & 64\% & 59\% & 61\%\\
+\bottomrule
+\end{tabularx}}
+\par\vspace{1pt}\figsource{FSO, SNB, SECO, EIA, Eurostat; Forecasting and Analysis Switzerland. Weights of the 2026 basket.}
+\end{minipage}
+
+\end{document}

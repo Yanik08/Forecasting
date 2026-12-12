@@ -1,0 +1,603 @@
+% Technical report -- Swiss CPI inflation forecast, 2026Q4-2029Q3
+% Layout follows SNB Economic Studies (Huwiler and Kaufmann, 2013).
+% All numbers come from output/ as produced by main.R.
+% Compiles with pdfLaTeX (also on Overleaf). Figures: the repo's figures/
+% folder, or the PNG files uploaded next to this file.
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\renewcommand{\rmdefault}{ptm}
+\usepackage[a4paper,left=2.8cm,right=2.8cm,top=2.7cm,bottom=2.7cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,graphicx,xcolor}
+\usepackage{caption,float}
+\captionsetup{font=small,labelsep=colon,justification=centering,textfont=sc,
+  position=top,skip=6pt}
+\captionsetup[figure]{name=Chart}
+\usepackage[round,authoryear]{natbib}
+\setlength{\bibsep}{1pt}\setlength{\bibhang}{1.5em}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{../../figures/}{figures/}{./}}
+
+\setlength{\parindent}{1.5em}
+\setlength{\parskip}{0pt}
+\setlength{\textfloatsep}{12pt plus 2pt minus 2pt}
+\setlength{\intextsep}{10pt plus 2pt minus 2pt}
+
+% Headings as in SNB Economic Studies: "1. Introduction", "3.1 Title"
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}%
+  {-3ex plus -1ex minus -.2ex}{1.5ex plus .2ex}{\normalfont\large\FSOeries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}%
+  {-2.5ex plus -1ex minus -.2ex}{1ex plus .2ex}{\normalfont\normalsize\FSOeries}}
+\renewcommand\@seccntformat[1]{\csname the#1\endcsname\csname secpunct@#1\endcsname\quad}
+\def\secpunct@section{.}
+\renewcommand*\l@section[2]{\@dottedtocline{1}{0em}{1.5em}{#1}{#2}}
+\renewcommand*\l@subsection{\@dottedtocline{2}{1.5em}{2.3em}}
+\newcommand{\appendixstart}{\appendix\def\secpunct@section{}}
+\makeatother
+
+% Note and source below tables and charts
+\newcommand{\tabnote}[1]{\par\vspace{4pt}%
+  \begin{minipage}{\linewidth}\footnotesize #1\end{minipage}}
+
+\begin{document}
+
+% ==========================================================================
+% Cover page: title, abstract, contents
+\thispagestyle{empty}
+\renewcommand{\thefootnote}{\fnsymbol{footnote}}
+\noindent{\large Economic Forecasting for Decision Making}\\
+Technical report, December 2026
+
+\vspace{1.4cm}
+\noindent{\LARGE Forecasting Swiss CPI inflation, 2026Q4--2029Q3:\\[0.2em]
+A bottom-up approach with external drivers\footnote{Technical report for the course Economic
+Forecasting for Decision Making (Prof.\ Grobéty), HEC Lausanne, autumn 2026. Data until 2026Q3.
+The R code that reproduces all results is described in Appendix~\ref{app:code}.}}
+
+\vspace{0.8em}
+\noindent Yanik Bittel, Martin Sinishta and Evan Weihs\footnote{Faculty of Business and Economics (HEC),
+University of Lausanne.}
+
+\vspace{1cm}
+\noindent\textbf{Abstract}
+
+\smallskip\noindent
+We forecast Swiss year-on-year CPI inflation for 2026Q4--2029Q3 by forecasting four
+components separately: oil products, rents, imported goods excluding oil, and domestic goods and
+services excluding rents. Oil products follow an error correction model with Brent and the CHF/USD
+rate; the others follow ARIMA models with an economic driver. Over 55 recursive
+origins since 2012, the forecasts are unbiased and beat an AR(1), a random
+walk and the historical mean. Inflation is forecast at 0.9\% in 2026Q4 and about 0.7\% from mid-2027,
+in line with the SNB and SECO. From 2028, it lies within 0--2\% with probability 0.6.
+
+\medskip\noindent
+Keywords: Swiss CPI inflation; Disaggregate forecasts; ARIMA models; Error correction model;
+Forecast evaluation; Density forecast
+
+\vspace{0.6cm}
+{\small\tableofcontents}
+
+\clearpage
+\renewcommand{\thefootnote}{\arabic{footnote}}
+\setcounter{footnote}{0}
+\pagenumbering{arabic}
+
+% ==========================================================================
+\section{Introduction}
+The Swiss National Bank (SNB) defines price stability as annual CPI inflation between 0\% and 2\%.
+In 2026, inflation rose from close to zero to 0.7\% as the Brent price climbed above 100 USD per
+barrel, and the Governing Board asked whether a further tightening may be warranted. This report
+provides the forecast of headline year-on-year CPI inflation, at quarterly frequency, from 2026Q4 to
+2029Q3, with its density and an evaluation of its past accuracy.
+
+We forecast inflation \emph{bottom-up}: we forecast components of the CPI separately and aggregate
+the forecasts with the CPI basket weights. Oil products, rents and imported goods respond to
+different shocks (crude prices, mortgage rates, the exchange rate), so a single model of headline
+inflation mixes very different dynamics. The SNB follows the same approach in its ARIMA model
+\citep{huwiler2013}. The literature does not agree on whether disaggregation improves forecasts:
+\citet{hubrich2005} finds no general gain for the euro area, whereas \citet{hendry2011} show that
+disaggregate information helps when the components follow different dynamics. In our case, the
+bottom-up approach also lets us condition the forecast on oil prices and the mortgage rate, which
+matters for the question of the Board.
+
+The report is organised as follows. Section~\ref{sec:data} describes the data.
+Section~\ref{sec:method} presents the models and the forecasting method. Section~\ref{sec:results}
+evaluates the forecasting performance and presents the point and density forecast, and
+Section~\ref{sec:conclusion} concludes. Estimates and further results are in the appendix.
+
+% ==========================================================================
+\section{Data}\label{sec:data}
+Monthly CPI indices and basket weights come from the Federal Statistical Office (FSO), Brent from the
+U.S.\ Energy Information Administration, the CHF/USD rate and mortgage rates from the SNB, the
+mortgage reference rate from the Federal Office for Housing, and euro-area HICP indices from
+Eurostat.\footnote{All files are downloaded by the code from the official sources, except the reference rate: the Federal Office for Housing offers no download, so we copied its published table by hand} Monthly series are averaged to quarters; the estimation sample is 2000Q1--2026Q3 (107
+quarters). For each index we use $y_t = 100\ln(\text{index}_t)$, so that $\Delta y_t$ is quarterly
+inflation and $\pi_t = y_t - y_{t-4}$ year-on-year inflation, our target.
+
+The FSO publishes oil products, rents, imported and domestic goods, but not imported goods excluding
+oil or domestic goods excluding rents. We build these within each annual chain link of the CPI,
+assuming all oil products are imported and all rents domestic. The weights of the imported and
+domestic aggregates are published only from 2016; before, we recover them from the CPI indices by
+least squares within each year.\footnote{Where both exist, recovered and published weights differ by
+less than 0.04 pp.} Re-aggregating the four components with their weights reproduces published
+headline inflation within 0.016 pp on average and 0.14 pp at most. Table~\ref{tab:blocks} shows the
+components, their 2026 weights and their models.
+
+The components behave very differently. Oil products are 23 times as volatile as rents, imported
+goods fell by about 12\% in the strong-franc years 2011--2016, and rents rise almost every quarter.
+Imported and domestic goods are clearly seasonal (quarter dummies explain 67\% and 44\% of their
+quarterly inflation, given through the $R^2$ of our seasonnality test), with a pattern that weakens over time for imported goods (end-of-season sales).
+We therefore remove seasonality with X-13ARIMA-SEATS \citep{sax2018}, estimate all models on the
+adjusted series and add back the seasonal component forecast by X-13, since our target is not
+seasonally adjusted. Rents show no seasonality and are not adjusted. ADF and KPSS tests
+\citep{dickey1979, kwiatkowski1992} find that all adjusted series, Brent and the exchange rate are
+integrated of order one.
+
+\begin{table}[H]
+  \centering\small
+  \caption{Components of headline CPI and their models}
+  \label{tab:blocks}
+  \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrll@{}}
+    \toprule
+    Component & Weight 2026 & Model & External driver \\
+    \midrule
+    Domestic excl.\ rents & 59.0\% & ARIMA(1,1,0) & Euro-area inflation, previous 4 quarters \\
+    Imported goods excl.\ oil & 20.1\% & ARIMA(2,1,0) & Euro-area goods prices in CHF, lag 1 \\
+    Rents & 18.9\% & ARIMA(3,1,0) & Mortgage reference rate, lags 1 and 2 \\
+    Oil products & 2.1\% & ECM & Brent (USD), CHF/USD \\
+    \bottomrule
+  \end{tabular*}
+  \tabnote{\textit{Note:} Models estimated on 2000Q1--2026Q3, X-13 adjusted series. ECM: error
+  correction model. }
+\end{table}
+
+% ==========================================================================
+\section{Methodology}\label{sec:method}
+\subsection{ARIMA models with an external driver}
+Rents, imported and domestic goods follow ARIMA models with an exogenous driver:
+\begin{equation}\label{eq:arima}
+  \phi(L)\,\bigl(\Delta y_t - \mu - \gamma' x_t - \lambda' D_t\bigr) = \varepsilon_t ,
+\end{equation}
+where $\phi(L)$ is the autoregressive polynomial, $\mu$ the drift, $x_t$ the lagged changes of the
+external driver, $D_t$ dummies and $\varepsilon_t$ white noise. Each driver has an economic
+motivation. Swiss rents are legally tied to the mortgage reference rate: a rise of 0.25 pp allows a
+rent increase of up to 3\%. Imported consumer goods come mainly from the euro area, and domestic
+prices follow euro-area prices through imported inputs and competition. Drivers enter with lags only,
+so they are known at the forecast origin.
+
+Each model has an impulse dummy for the one quarter in which X-13 detects a level shift (2000Q4 for
+rents, 2011Q4 for imported goods, 2023Q1 for domestic goods, the rise in electricity tariffs).
+Imported goods also have a dummy for the strong-franc period 2009--2016, so that the drift measures
+growth outside it. Dummies are zero in the forecast. The lag orders and the form of the driver were
+chosen together by the Schwarz criterion \citep{schwarz1978} among the models with no residual
+autocorrelation (Ljung--Box $p \ge 0.05$). For each component, the model with the driver has a lower
+criterion than the best model without it. Real GDP, unemployment and the SNB policy rate, added to the chosen
+models, raise the criterion and are not significant at 5\%.
+
+\subsection{Error correction model for oil products}
+Oil products, Brent and CHF/USD are I(1) and cointegrated around a trend (Engle--Granger statistic
+$-5.87$ against a 5\% critical value of $-4.10$; \citealp{engle1987}). Past oil-product inflation
+does not Granger-cause Brent ($p = 0.33$) or the exchange rate ($p = 0.26$), so we estimate a
+single-equation error correction model in two steps:
+\begin{align}
+  oil_t &= \beta_0 + \beta_1\, brent_t + \beta_2\, usd_t + \delta\, t + z_t , \label{eq:lr}\\
+  \Delta oil_t &= c + \alpha z_{t-1} + b_0\Delta brent_t + g_0 \Delta usd_t \nonumber\\
+    &\quad + a_1\Delta oil_{t-1} + b_1\Delta brent_{t-1} + g_1\Delta usd_{t-1} + e_t . \label{eq:sr}
+\end{align}
+In the long run, oil-product prices rise by 0.42\% when Brent rises by 1\% and by 0.60\% when the
+franc weakens by 1\% against the dollar, plus a trend of 1.6\% per year. The elasticity is below one
+because taxes and margins are set per litre. About 45\% of a deviation from the long-run relation is
+corrected each quarter ($\hat\alpha = -0.45$, $t = -5.2$). Estimates and residual checks are in
+Appendix~\ref{app:estimates}.
+
+\subsection{Point and density forecast}
+Under quadratic loss the optimal forecast is the conditional expectation given the information at
+the origin $T$ = 2026Q3. For each component we iterate the model forward with future shocks set to
+zero, cumulate the forecast quarterly changes into log levels, and add the X-13 seasonal forecast.
+The component levels are then aggregated with the 2026 weights, chained at Q4 as in the official CPI,
+and $\hat\pi_{T+h} = \hat y_{T+h} - \hat y_{T+h-4}$.
+
+The forecasts are conditional on the paths of the drivers. We hold Brent, CHF/USD and the reference
+rate at their last value: oil prices and exchange rates are hard to beat with a no-change forecast
+\citep{meese1983, alquist2013}, and the reference rate changes only when the average mortgage rate
+crosses a threshold.\footnote{The reference rate is the average mortgage rate rounded to the nearest
+quarter point. At 1.31\%, the average lies within the 1.125--1.375\% interval of the current 1.25\%.}
+The two euro-area price indices grow at their average quarterly change since 2000 (2.2\% per year for
+the HICP and close to zero for goods prices in CHF).
+
+The density is out-of-sample: at horizon $h$, inflation is assumed normal around the point forecast,
+with the variance of our recursive forecast errors at that horizon (Section~\ref{sec:abs}):
+\begin{equation}\label{eq:density}
+  \pi_{T+h} \mid \Omega_T \sim N\bigl(\hat\pi_{T+h},\, \hat\sigma_h^2\bigr), \qquad
+  \hat\sigma_h^2 = \frac{1}{n_h}\sum_{t} \bigl(e_{t+h|t} - \bar e_h\bigr)^2 .
+\end{equation}
+Unlike the in-sample residual variance, these errors include parameter uncertainty and the
+uncertainty about the drivers.
+
+% ==========================================================================
+\section{Results}\label{sec:results}
+We compute recursive (expanding-window) forecasts from 55 origins, 2012Q4 to 2026Q2, for $h = 1,
+\dots, 12$. At each origin, X-13, the four models and the benchmarks are re-estimated on the data
+available at that date. Chart~\ref{fig:spaghetti} in Appendix~\ref{app:eval} shows all forecast paths
+against the outcome. Tests use Newey--West standard errors with $h-1$ lags \citep{newey1987}.
+
+\subsection{Evaluation by absolute standards}\label{sec:abs}
+Table~\ref{tab:eval} reports the evaluation by horizon against the AR(1) benchmark. The forecasts are
+unbiased at every horizon: the mean error lies between $-0.13$ and $+0.10$ pp and the test never
+rejects. The Mincer--Zarnowitz test \citep{mincer1969} is not rejected up to ten quarters ahead but is
+rejected at $h = 11$ and 12: at long horizons the forecasts are close to the long-run level and carry
+little information on the outcome, which is dominated by the shocks of the period. Strong efficiency,
+tested on the forecast, inflation and the change in Brent at the origin and the last known error, is
+rejected at $h = 2$, 3, 5, 6 and 9--12, and weak efficiency from $h = 4$ onwards. Some information at
+the origin could therefore still be used, and the errors remain autocorrelated during the 2021--2023
+surge. The error variance rises with the horizon up to about two years (from 0.10 to 1.40) and is then
+stable (Chart~\ref{fig:errvar}), as expected for an optimal forecast.
+
+\begin{table}[t]
+  \centering\footnotesize
+  \setlength{\tabcolsep}{3.5pt}
+  \caption{Out-of-sample evaluation: bottom-up model against the AR(1) benchmark}
+  \label{tab:eval}
+  \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}rcccccccc@{}}
+    \toprule
+    & \multicolumn{4}{c}{Relative standards} & \multicolumn{4}{c}{Absolute standards} \\
+    \cmidrule(lr){2-5}\cmidrule(l){6-9}
+    $h$ & MSFE & DM MSFE & MAFE & DM MAFE & MZ test & Unbiasedness & Strong eff. & Weak eff. \\
+    \midrule
+    1 & 0.76 & \textbf{-1.67 (0.09)} & 0.92 & -0.98 (0.32) & 1.60 (0.45) & -0.39 (0.70) & 6.87 (0.23) & 5.94 (0.20) \\
+    2 & 0.95 & -0.47 (0.64) & 1.00 & 0.03 (0.98) & 2.86 (0.24) & -0.48 (0.63) & \textbf{11.45 (0.04)} & 4.50 (0.34) \\
+    3 & 0.94 & -0.79 (0.43) & 0.99 & -0.15 (0.88) & 2.27 (0.32) & -0.37 (0.71) & \textbf{11.84 (0.04)} & 7.75 (0.10) \\
+    4 & 0.93 & -0.77 (0.44) & 0.95 & -0.80 (0.42) & 1.84 (0.40) & -0.52 (0.60) & 5.21 (0.39) & \textbf{11.74 (0.02)} \\
+    5 & 0.97 & -0.46 (0.65) & 0.98 & -0.36 (0.72) & 0.16 (0.92) & -0.41 (0.68) & \textbf{9.83 (0.08)} & \textbf{13.86 (0.01)} \\
+    6 & 0.96 & -0.65 (0.52) & 0.96 & -0.82 (0.41) & 0.63 (0.73) & -0.29 (0.77) & \textbf{26.83 (0.00)} & \textbf{10.42 (0.03)} \\
+    7 & 0.97 & -0.49 (0.63) & 0.98 & -0.46 (0.65) & 1.70 (0.43) & -0.23 (0.82) & 8.82 (0.12) & \textbf{8.30 (0.08)} \\
+    8 & 0.98 & -0.39 (0.70) & 1.00 & -0.08 (0.94) & 2.79 (0.25) & -0.15 (0.88) & 5.18 (0.39) & \textbf{12.70 (0.01)} \\
+    9 & 0.98 & -0.41 (0.68) & 1.00 & 0.07 (0.94) & 3.75 (0.15) & -0.10 (0.92) & \textbf{18.14 (0.00)} & \textbf{10.86 (0.03)} \\
+    10 & 0.97 & -0.42 (0.68) & 0.99 & -0.14 (0.89) & 4.58 (0.10) & -0.02 (0.98) & \textbf{33.52 (0.00)} & \textbf{9.32 (0.05)} \\
+    11 & 0.97 & -0.32 (0.75) & 1.00 & -0.09 (0.93) & \textbf{8.41 (0.01)} & -0.05 (0.96) & \textbf{99.79 (0.00)} & \textbf{8.15 (0.09)} \\
+    12 & 0.97 & -0.53 (0.60) & 0.98 & -0.50 (0.62) & \textbf{6.33 (0.04)} & 0.28 (0.78) & \textbf{173.94 (0.00)} & \textbf{8.50 (0.07)} \\
+    \bottomrule
+  \end{tabular*}
+  \tabnote{\textit{Note:} Recursive forecasts of year-on-year headline inflation from the 55 origins
+  2012Q4--2026Q2; the number of forecasts falls from 55 at $h = 1$ to 44 at $h = 12$. MSFE and MAFE:
+  mean squared and mean absolute forecast error of our model relative to the AR(1); a ratio below one
+  implies that our model is more accurate. DM: Diebold--Mariano statistic, negative when our model is
+  more accurate. MZ: Wald statistic of $H_0$: $a = 0, b = 1$ in the Mincer--Zarnowitz regression.
+  Unbiasedness: $t$-statistic of the mean error. Strong eff.: Wald statistic of $H_0$: $\beta = 0$ in a
+  regression of the error on the information at the origin. Weak eff.: Ljung--Box statistic on the
+  residuals of an MA($h-1$) fitted to the errors. Tests use Newey--West standard errors with $h-1$ lags.
+  $p$-values in brackets; bold figures denote rejection at the 10\% level.}
+\end{table}
+
+\subsection{Evaluation relative to benchmarks}
+Our model is more accurate than the AR(1) at every horizon (MSFE ratios of 0.76 one quarter ahead and
+0.93--0.98 afterwards; MAFE ratios of 0.92--1.00), but the difference is significant only for the MSFE
+at $h = 1$, at the 10\% level \citep{diebold1995}.\footnote{The Diebold--Mariano statistic uses a
+Bartlett long-run variance with $h-1$ lags and the normal distribution; we do not apply the
+small-sample correction of Harvey, Leybourne and Newbold.} Table~\ref{tab:rel} adds two naive
+benchmarks: our model clearly beats the random walk (by up to 59\%) and the historical mean at short
+horizons. With about 50 overlapping forecasts, the tests have little power beyond one year. The gain
+over the AR(1) at one and two years comes mainly from the 2022--2024 surge, when the oil and
+imported-goods components picked up the shock (Chart~\ref{fig:cumloss}).
+
+\begin{table}[t]
+  \centering\small
+  \caption{Forecasting performance relative to other benchmarks}
+  \label{tab:rel}
+  \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lccccc@{}}
+    \toprule
+    & \multicolumn{5}{c}{Forecast horizon (quarters)} \\
+    & 1 & 2 & 4 & 8 & 12 \\
+    \midrule
+    Bottom-up model (RMSFE) & 0.32 & 0.55 & 0.97 & 1.17 & 1.13 \\
+    \midrule
+    Random walk & \textbf{0.62} & \textbf{0.69} & 0.71 & \textbf{0.47} & \textbf{0.41} \\
+     & \textbf{(0.035)} & \textbf{(0.063)} & (0.160) & \textbf{(0.023)} & \textbf{(0.022)} \\
+    Historical mean & \textbf{0.08} & \textbf{0.24} & \textbf{0.72} & 0.97 & 0.98 \\
+     & \textbf{(0.000)} & \textbf{(0.002)} & \textbf{(0.099)} & (0.576) & (0.715) \\
+    \bottomrule
+  \end{tabular*}
+  \tabnote{\textit{Note:} First row: RMSFE of our forecast in pp. Other rows: MSFE of our forecast
+  relative to the MSFE of the benchmark, with the $p$-value of the Diebold--Mariano test in brackets.
+  Bold figures denote significance at the 10\% level. A ratio below one implies that our forecast is
+  more accurate than the benchmark. Both benchmarks are computed at each origin
+  from the data available at that date.}
+\end{table}
+
+\subsection{Point and density forecast}
+Headline inflation is forecast at 0.92\% in 2026Q4 and 0.93\% in 2027Q1, then falls to about 0.7\%
+in mid-2027 and stays between 0.65\% and 0.75\% until 2029Q3 (Chart~\ref{fig:fan},
+Table~\ref{tab:quarterly}). The path is driven by oil. Oil products rise by 18\% year-on-year in
+2026Q4, as the 2026 rise in Brent is still passing through, and by $-4\%$ in 2027Q3, once Brent is
+held constant and the comparison is made with the high level of 2026. From 2028, inflation is set by
+domestic goods (about 0.6\%, contribution 0.35 pp) and rents (1.6\%, 0.3 pp); imported goods stay
+close to zero (Chart~\ref{fig:contrib}).
+
+\begin{figure}[H]
+  \centering
+  \caption{Headline CPI inflation: observed, forecast and oil scenario}
+  \label{fig:fan}
+  \includegraphics[width=0.52\textwidth]{fan_chart_headline}
+  \tabnote{\textit{Note:} Bands of 68\% and 90\% from the out-of-sample error variance
+  (equation~\ref{eq:density}). Scenario: Brent permanently 50\% higher from 2027Q1.
+  \textit{Source:} FSO; own calculations.}
+\end{figure}
+
+The bands widen over the first two years and are then stable: one quarter ahead the 90\% band is
+0.4--1.4\%, from 2028 about $-1.2\%$ to 2.6\%. The probability that inflation lies within the SNB
+range falls from almost one in 2026Q4 to about 0.6 from 2028. The remaining probability lies mostly
+below zero (about 0.27) rather than above 2\% (about 0.13), since the central forecast is close to
+the lower bound. In the oil scenario, a permanent 50\% rise in Brent from 2027Q1 raises inflation by
+at most 0.4 pp in 2027; the effect disappears in 2028, as the oil price stops rising.
+
+\subsection{Comparison with external forecasts}
+Table~\ref{tab:external} compares our annual averages with the latest forecasts of the SNB and of
+the Federal Government's Expert Group (SECO). Our forecast is close to both. Like ours, the SNB
+forecast assumes an unchanged policy rate of 0\%, and it matches ours in 2027. SECO expects lower
+inflation in 2027 (0.6\%) because it assumes that Brent falls from 91 USD in 2026 to 80 USD in 2027,
+in line with futures prices, whereas we hold it at its 2026Q3 average of 96 USD (monthly prices exceeded 100 USD during the quarter). The external
+forecasts were published in September, before the Q3 CPI and the rise of Brent to 124 USD in October.
+
+\begin{table}[H]
+  \centering\small
+  \caption{Headline CPI inflation: our forecast and external forecasts}
+  \label{tab:external}
+  \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lcccc@{}}
+    \toprule
+    & 2026 & 2027 & 2028 & Brent assumption \\
+    \midrule
+    Our forecast (December 2026) & 0.6 & 0.8 & 0.7 & constant at 96 USD \\
+    SNB, conditional forecast (24 Sep.\ 2026) & 0.7 & 0.8 & 0.8 & -- \\
+    SECO Expert Group (17 Sep.\ 2026) & 0.6 & 0.6 & -- & 91 USD (2026), 80 USD (2027) \\
+    \bottomrule
+  \end{tabular*}
+  \tabnote{\textit{Note:} Annual averages of year-on-year inflation in \%. Our 2026 combines observed
+  2026Q1--Q3 and the forecast for Q4. \textit{Sources:} \citet{snb2026}, \citet{seco2026}; own
+  calculations.}
+\end{table}
+
+% ==========================================================================
+\section{Conclusion}\label{sec:conclusion}
+This report documented a bottom-up forecast of Swiss CPI inflation, with an error correction model
+for oil products and ARIMA models with economic drivers for the other components. The model predicts
+that inflation peaks at 0.9\% at the turn of the year and settles at about 0.7\%, within the SNB's
+price-stability range and close to the SNB and SECO forecasts. The oil shock of 2026 raises
+inflation only temporarily, and the risks lie more below the range than above it. Out-of-sample, the
+forecasts are unbiased and more accurate than all benchmarks, although the gain over the AR(1) is significant only one quarter ahead is significant only one quarter ahead.
+
+The analysis has limitations. The density assumes normal errors with the variance of 2012--2026, a
+period with large shocks, and its calibration has not been tested (e.g.\ with probability integral
+transforms). The forecast is conditional on constant oil prices and exchange rates. The strong-franc
+dummy was dated with hindsight, which slightly favours the evaluation of imported goods. Finally,
+efficiency is rejected at some horizons, so combining our forecast with a direct model of headline
+inflation could improve it further.
+
+% ==========================================================================
+\renewcommand{\refname}{Literature}
+\begin{thebibliography}{99}\small
+\addcontentsline{toc}{section}{Literature}
+
+\bibitem[Alquist et~al.(2013)]{alquist2013}
+Alquist, Ron, Lutz Kilian, and Robert J. Vigfusson. 2013. Forecasting the Price of Oil. In Graham
+Elliott and Allan Timmermann (eds.), \emph{Handbook of Economic Forecasting}, Vol.~2A: 427--507.
+Amsterdam: Elsevier.
+
+\bibitem[Dickey and Fuller(1979)]{dickey1979}
+Dickey, David A., and Wayne A. Fuller. 1979. Distribution of the Estimators for Autoregressive Time
+Series With a Unit Root. \emph{Journal of the American Statistical Association} 74(366): 427--431.
+
+\bibitem[Diebold and Mariano(1995)]{diebold1995}
+Diebold, Francis X., and Roberto S. Mariano. 1995. Comparing Predictive Accuracy. \emph{Journal of
+Business \& Economic Statistics} 13(3): 253--263.
+
+\bibitem[Engle and Granger(1987)]{engle1987}
+Engle, Robert F., and Clive W. J. Granger. 1987. Co-integration and Error Correction:
+Representation, Estimation, and Testing. \emph{Econometrica} 55(2): 251--276.
+
+\bibitem[Engle(1982)]{engle1982}
+Engle, Robert F. 1982. Autoregressive Conditional Heteroscedasticity with Estimates of the Variance
+of United Kingdom Inflation. \emph{Econometrica} 50(4): 987--1007.
+
+\bibitem[Granger(1969)]{granger1969}
+Granger, Clive W. J. 1969. Investigating Causal Relations by Econometric Models and Cross-spectral
+Methods. \emph{Econometrica} 37(3): 424--438.
+
+\bibitem[Harvey et~al.(1997)]{harvey1997}
+Harvey, David, Stephen Leybourne, and Paul Newbold. 1997. Testing the Equality of Prediction Mean
+Squared Errors. \emph{International Journal of Forecasting} 13(2): 281--291.
+
+\bibitem[Hendry and Hubrich(2011)]{hendry2011}
+Hendry, David F., and Kirstin Hubrich. 2011. Combining Disaggregate Forecasts or Combining
+Disaggregate Information to Forecast an Aggregate. \emph{Journal of Business \& Economic Statistics}
+29(2): 216--227.
+
+\bibitem[Hubrich(2005)]{hubrich2005}
+Hubrich, Kirstin. 2005. Forecasting Euro Area Inflation: Does Aggregating Forecasts by HICP Component
+Improve Forecast Accuracy? \emph{International Journal of Forecasting} 21(1): 119--136.
+
+\bibitem[Huwiler and Kaufmann(2013)]{huwiler2013}
+Huwiler, Marco, and Daniel Kaufmann. 2013. Combining Disaggregate Forecasts for Inflation: The SNB's
+ARIMA Model. \emph{Swiss National Bank Economic Studies} 2013-07.
+
+\bibitem[Jarque and Bera(1980)]{jarque1980}
+Jarque, Carlos M., and Anil K. Bera. 1980. Efficient Tests for Normality, Homoscedasticity and
+Serial Independence of Regression Residuals. \emph{Economics Letters} 6(3): 255--259.
+
+\bibitem[Kwiatkowski et~al.(1992)]{kwiatkowski1992}
+Kwiatkowski, Denis, Peter C. B. Phillips, Peter Schmidt, and Yongcheol Shin. 1992. Testing the Null
+Hypothesis of Stationarity Against the Alternative of a Unit Root. \emph{Journal of Econometrics}
+54(1--3): 159--178.
+
+\bibitem[Ljung and Box(1978)]{ljung1978}
+Ljung, Greta M., and George E. P. Box. 1978. On a Measure of Lack of Fit in Time Series Models.
+\emph{Biometrika} 65(2): 297--303.
+
+\bibitem[Meese and Rogoff(1983)]{meese1983}
+Meese, Richard A., and Kenneth Rogoff. 1983. Empirical Exchange Rate Models of the Seventies: Do They
+Fit Out of Sample? \emph{Journal of International Economics} 14(1--2): 3--24.
+
+\bibitem[Mincer and Zarnowitz(1969)]{mincer1969}
+Mincer, Jacob A., and Victor Zarnowitz. 1969. The Evaluation of Economic Forecasts. In Jacob A.
+Mincer (ed.), \emph{Economic Forecasts and Expectations}: 3--46. New York: NBER.
+
+\bibitem[Newey and West(1987)]{newey1987}
+Newey, Whitney K., and Kenneth D. West. 1987. A Simple, Positive Semi-Definite, Heteroskedasticity
+and Autocorrelation Consistent Covariance Matrix. \emph{Econometrica} 55(3): 703--708.
+
+\bibitem[Sax and Eddelbuettel(2018)]{sax2018}
+Sax, Christoph, and Dirk Eddelbuettel. 2018. Seasonal Adjustment by X-13ARIMA-SEATS in R.
+\emph{Journal of Statistical Software} 87(11): 1--17.
+
+\bibitem[Schwarz(1978)]{schwarz1978}
+Schwarz, Gideon. 1978. Estimating the Dimension of a Model. \emph{The Annals of Statistics} 6(2):
+461--464.
+
+\bibitem[SECO(2026)]{seco2026}
+SECO. 2026. Konjunkturprognose: Wirtschaft wächst 2026 stärker als bisher erwartet. Press release
+with table annex, 17 September 2026. Bern: State Secretariat for Economic Affairs.
+
+\bibitem[SNB(2026)]{snb2026}
+SNB. 2026. Monetary Policy Assessment of 24 September 2026. Press release. Zurich: Swiss National
+Bank.
+
+\end{thebibliography}
+
+% ==========================================================================
+\clearpage
+\appendixstart
+\section*{Appendix}
+\addcontentsline{toc}{section}{Appendix}
+
+\section{Estimates and residual checks}\label{app:estimates}
+
+\begin{table}[H]
+  \centering\small
+  \caption{Estimated ARIMA models}
+  \label{tab:arima}
+  \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lccc@{}}
+    \toprule
+    & Rents & Imported excl.\ oil & Domestic excl.\ rents \\
+    & ARIMA(3,1,0) & ARIMA(2,1,0) & ARIMA(1,1,0) \\
+    \midrule
+    $\phi_1$ & 0.843 (10.0) & 0.036 (0.4) & 0.440 (4.9) \\
+    $\phi_2$ & $-0.671$ ($-6.9$) & 0.453 (5.0) & \\
+    $\phi_3$ & 0.501 (6.0) & & \\
+    Drift $\mu$ & 0.388 (8.7) & 0.008 (0.1) & 0.022 (0.6) \\
+    Driver & 0.972 (6.8) & 0.045 (2.3) & 0.055 (3.7) \\
+    Driver, lag 2 & 0.719 (5.0) & & \\
+    Strong-franc dummy 2009--2016 & & $-0.429$ ($-2.5$) & \\
+    Outlier dummy & 0.414 (3.9) & $-1.999$ ($-4.6$) & 0.964 (6.8) \\
+    \midrule
+    Ljung--Box $p$ & 0.88 & 0.11 & 0.24 \\
+    Jarque--Bera $p$ & 0.05 & 0.43 & 0.04 \\
+    ARCH $p$ & 0.44 & 0.19 & 0.87 \\
+    \bottomrule
+  \end{tabular*}
+  \tabnote{\textit{Note:} Maximum likelihood on 2000Q1--2026Q3, X-13 adjusted quarterly inflation in
+  \%; $t$-statistics in brackets. Residual checks: $p$-values of Ljung--Box (8 lags), Jarque--Bera and
+  ARCH (Ljung--Box on squared residuals, 4 lags). Drivers: rents, change of the mortgage reference
+  rate (pp); imported goods, change of euro-area goods prices in CHF (\%); domestic goods, euro-area
+  HICP inflation over the previous four quarters (\%). Outlier dummies: 2000Q4 (rents), 2011Q4
+  (imported), 2023Q1 (domestic).}
+\end{table}
+
+A rise of 1 pp in the reference rate raises rent growth by 0.97 pp in the next quarter and 0.72 pp in
+the quarter after, in line with the legal pass-through of mortgage costs. Rents grow by 0.39\% per
+quarter (1.6\% per year) at a constant reference rate. Imported goods grew 0.43 pp per quarter less in
+the strong-franc years and fell by 2.0 pp in 2011Q4, when the franc peaked; outside these periods
+their drift is zero. One point of euro-area inflation raises Swiss domestic inflation by about 0.2 pp
+per year, and the insignificant drift means that domestic inflation is explained by euro-area
+inflation in the long run. Normality is rejected at 5\% for rents and domestic goods (Jarque--Bera $p = 0.05$ and $0.04$), but the density forecast does not rely on these residuals, as it uses the variance of the out-of-sample headline errors (equation~\ref{eq:density}).
+
+The estimated equations \eqref{eq:lr}--\eqref{eq:sr} for oil products are (OLS standard errors of
+the long-run relation are not valid with I(1) regressors and are omitted):
+\begin{align*}
+  oil_t &= 249.59 + 0.424\, brent_t + 0.602\, usd_t + 0.411\, t + \hat z_t ,\\
+  \Delta oil_t &= 0.355 - 0.451\, \hat z_{t-1} + 0.299\,\Delta brent_t + 0.491\,\Delta usd_t\\
+  &\quad + 0.152\,\Delta oil_{t-1} + 0.030\,\Delta brent_{t-1} - 0.042\,\Delta usd_{t-1} + \hat e_t ,
+\end{align*}
+with $R^2 = 0.83$ and residuals free of autocorrelation (Ljung--Box $p = 0.45$), of ARCH effects
+($p = 0.36$) and normal (Jarque--Bera $p = 0.35$). Without the trend, the long-run relation is not
+cointegrated ($-3.18$ against $-3.74$) and the exchange-rate coefficient has the wrong sign. Equal
+elasticities of Brent and CHF/USD are rejected ($t = 3.88$), so Brent is not entered in francs.
+The Schwarz criterion selects one lag in the short-run equation.
+
+\section{Further evaluation results}\label{app:eval}
+
+\begin{figure}[H]
+  \centering
+  \caption{Recursive forecasts of headline inflation}
+  \label{fig:spaghetti}
+  \includegraphics[width=0.85\textwidth]{spaghetti_headline}
+  \tabnote{\textit{Note:} Forecasts from the 55 origins 2012Q4--2026Q2 (thin lines) against observed
+  year-on-year inflation (black).}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \begin{minipage}[t]{0.48\textwidth}\centering
+    \caption{Error variance by horizon}
+    \label{fig:errvar}
+    \includegraphics[width=\textwidth]{error_variance_by_h}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.48\textwidth}\centering
+    \caption{Cumulative loss against the AR(1)}
+    \label{fig:cumloss}
+    \includegraphics[width=\textwidth]{cumulative_loss_ar1}
+  \end{minipage}
+  \tabnote{\textit{Note:} Left: variance of the out-of-sample forecast errors by horizon. Right:
+  cumulative squared-error difference, our model minus the AR(1); a falling line means that our model
+  is more accurate. \textit{Source:} own calculations.}
+\end{figure}
+
+\section{Quarterly forecast}\label{app:forecast}
+
+\begin{table}[H]
+  \centering\small
+  \caption{Quarterly forecast of headline CPI inflation}
+  \label{tab:quarterly}
+  \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lccccc@{}}
+    \toprule
+    Quarter & Point & 68\% band & 90\% band & $P(0 \le \pi \le 2)$ & Brent +50\% \\
+    \midrule
+    2026Q4 & 0.92 & 0.60 -- 1.24 & 0.39 -- 1.44 & $>0.99$ & 0.92 \\
+    2027Q1 & 0.93 & 0.39 -- 1.48 & 0.03 -- 1.83 & 0.93 & 1.19 \\
+    2027Q2 & 0.69 & $-0.07$ -- 1.45 & $-0.56$ -- 1.95 & 0.78 & 1.09 \\
+    2027Q3 & 0.67 & $-0.29$ -- 1.63 & $-0.91$ -- 2.26 & 0.67 & 1.08 \\
+    2027Q4 & 0.73 & $-0.34$ -- 1.80 & $-1.02$ -- 2.49 & 0.64 & 1.13 \\
+    2028Q1 & 0.73 & $-0.39$ -- 1.84 & $-1.10$ -- 2.56 & 0.62 & 0.86 \\
+    2028Q2 & 0.66 & $-0.49$ -- 1.81 & $-1.23$ -- 2.55 & 0.59 & 0.65 \\
+    2028Q3 & 0.68 & $-0.49$ -- 1.85 & $-1.25$ -- 2.61 & 0.59 & 0.66 \\
+    2028Q4 & 0.68 & $-0.50$ -- 1.86 & $-1.26$ -- 2.63 & 0.59 & 0.67 \\
+    2029Q1 & 0.69 & $-0.49$ -- 1.86 & $-1.25$ -- 2.62 & 0.59 & 0.68 \\
+    2029Q2 & 0.72 & $-0.44$ -- 1.88 & $-1.18$ -- 2.63 & 0.60 & 0.72 \\
+    2029Q3 & 0.70 & $-0.43$ -- 1.82 & $-1.16$ -- 2.55 & 0.61 & 0.69 \\
+    \bottomrule
+  \end{tabular*}
+  \tabnote{\textit{Note:} Year-on-year inflation in \%. Bands and probability from the normal density
+  of equation~\eqref{eq:density}. Last column: point forecast with Brent permanently 50\% higher from
+  2027Q1. \textit{Source:} own calculations.}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \caption{Contributions of the components to headline inflation}
+  \label{fig:contrib}
+  \includegraphics[width=0.58\textwidth]{contributions_headline}
+  \tabnote{\textit{Note:} Weight $\times$ component inflation in pp, observed since 2018 and forecast.}
+\end{figure}
+
+\section{Code and reproducibility}\label{app:code}
+All results are produced by one R project: \texttt{source("main.R")} runs the scripts in order and
+reproduces every table and chart. \texttt{01\_load\_data.R} downloads the raw data,
+\texttt{02\_dta\_cleaning.qmd} builds the components, weights and drivers, \texttt{03} contains the
+descriptive analysis and model selection, \texttt{04} the estimation, \texttt{05} the out-of-sample
+evaluation and \texttt{06} the point and density forecast. The model specifications are set once in
+\texttt{R/setup.R}; the functions (seasonal adjustment, estimation, forecasting recursions,
+aggregation and tests) are in \texttt{R/functions\_*.R} and are written in base R so that each
+equation of Section~\ref{sec:method} has a matching function. With zero shocks, our ARIMA recursion
+reproduces R's Kalman-filter forecasts (\texttt{predict()}) to $10^{-13}$. The README describes the
+data sources, the folder structure and how to run the project.
+
+\end{document}
